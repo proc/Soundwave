@@ -62,7 +62,7 @@ jobs:
 
   macos:
     needs: check-version
-    runs-on: macos-14
+    runs-on: macos-latest
     env:
       # Secrets can't be tested in `if:` directly; expose whether they're configured.
       HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
