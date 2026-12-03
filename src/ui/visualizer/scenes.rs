@@ -60,7 +60,7 @@ pub(super) struct Scenes {
     tunnel_speed: f32,
     stars: Vec<Star>,
     galaxy_spin: f32,
-    sky: Vec<(Vec2, f32)>,
+    pub(super) sky: Vec<(Vec2, f32)>,
     rockets: Vec<Rocket>,
     sparks: Vec<Spark>,
     /// Burst flashes: position, age, color.

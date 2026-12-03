@@ -14,7 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use super::theme;
 
+mod masterpieces;
 mod scenes;
+mod spectacle;
 
 const FFT_SIZE: usize = 4096;
 const HISTORY: usize = FFT_SIZE * 2;
@@ -45,11 +47,23 @@ pub enum VizMode {
     Fireworks,
     Aurora,
     Synthwave,
+    Plasma,
+    BlackHole,
+    Lightning,
+    Kaleidoscope,
+    Tesseract,
+    FlowField,
+    Jellyfish,
+    Julia,
+    Chronosphere,
+    Ferrofluid,
+    LaserShow,
+    Supernova,
 }
 
 impl VizMode {
     /// Menu and cycling order.
-    pub const ALL: [VizMode; 15] = [
+    pub const ALL: [VizMode; 27] = [
         VizMode::Spectrum,
         VizMode::Mirror,
         VizMode::Halo,
@@ -63,6 +77,18 @@ impl VizMode {
         VizMode::Fireworks,
         VizMode::Aurora,
         VizMode::Synthwave,
+        VizMode::Plasma,
+        VizMode::BlackHole,
+        VizMode::Lightning,
+        VizMode::Kaleidoscope,
+        VizMode::Tesseract,
+        VizMode::FlowField,
+        VizMode::Jellyfish,
+        VizMode::Julia,
+        VizMode::Chronosphere,
+        VizMode::Ferrofluid,
+        VizMode::LaserShow,
+        VizMode::Supernova,
         VizMode::Both,
         VizMode::Off,
     ];
@@ -82,6 +108,18 @@ impl VizMode {
             Self::Fireworks => "Fireworks",
             Self::Aurora => "Aurora",
             Self::Synthwave => "Synthwave",
+            Self::Plasma => "Plasma",
+            Self::BlackHole => "Black Hole",
+            Self::Lightning => "Lightning",
+            Self::Kaleidoscope => "Kaleidoscope",
+            Self::Tesseract => "Tesseract",
+            Self::FlowField => "Flow Field",
+            Self::Jellyfish => "Jellyfish",
+            Self::Julia => "Julia Fractal",
+            Self::Chronosphere => "Chronosphere",
+            Self::Ferrofluid => "Ferrofluid",
+            Self::LaserShow => "Laser Show",
+            Self::Supernova => "Supernova",
             Self::Both => "Spectrum + Scope",
             Self::Off => "Off",
         }
@@ -102,6 +140,18 @@ impl VizMode {
                 | Self::Fireworks
                 | Self::Aurora
                 | Self::Synthwave
+                | Self::Plasma
+                | Self::BlackHole
+                | Self::Lightning
+                | Self::Kaleidoscope
+                | Self::Tesseract
+                | Self::FlowField
+                | Self::Jellyfish
+                | Self::Julia
+                | Self::Chronosphere
+                | Self::Ferrofluid
+                | Self::LaserShow
+                | Self::Supernova
         )
     }
 
@@ -157,6 +207,8 @@ pub struct Visualizer {
     /// Band frames recorded so far (the synthwave landscape scrolls by it).
     row_count: u64,
     scenes: scenes::Scenes,
+    spectacle: spectacle::Spectacle,
+    masterpieces: masterpieces::Masterpieces,
 }
 
 impl Visualizer {
@@ -196,8 +248,12 @@ impl Visualizer {
             rng: 0x9E37_79B9_7F4A_7C15,
             row_count: 0,
             scenes: scenes::Scenes::new(),
+            spectacle: spectacle::Spectacle::new(),
+            masterpieces: masterpieces::Masterpieces::new(),
         };
         v.seed_scenes();
+        v.seed_spectacle();
+        v.seed_masterpieces();
         v
     }
 
@@ -309,6 +365,8 @@ impl Visualizer {
 
         self.step_particles(dt, kicked);
         self.step_scenes(dt, kicked);
+        self.step_spectacle(dt, kicked);
+        self.step_masterpieces(dt, kicked);
     }
 
     fn step_particles(&mut self, dt: f32, kicked: bool) {
@@ -360,7 +418,12 @@ impl Visualizer {
     }
 
     pub fn is_silent(&self) -> bool {
-        self.bands.iter().all(|b| *b < 0.002) && self.peaks.iter().all(|p| *p < 0.002) && self.particles.is_empty() && self.scenes.is_idle()
+        self.bands.iter().all(|b| *b < 0.002)
+            && self.peaks.iter().all(|p| *p < 0.002)
+            && self.particles.is_empty()
+            && self.scenes.is_idle()
+            && self.spectacle.is_idle()
+            && self.masterpieces.is_idle()
     }
 
     /// Center and inner radius of the [`VizMode::Halo`] ring drawn in `rect`.
@@ -386,6 +449,18 @@ impl Visualizer {
             VizMode::Fireworks => self.draw_fireworks(&p, rect),
             VizMode::Aurora => self.draw_aurora(&p, rect),
             VizMode::Synthwave => self.draw_synthwave(&p, rect),
+            VizMode::Plasma => self.draw_plasma(&p, rect),
+            VizMode::BlackHole => self.draw_black_hole(&p, rect),
+            VizMode::Lightning => self.draw_lightning(&p, rect),
+            VizMode::Kaleidoscope => self.draw_kaleidoscope(&p, rect),
+            VizMode::Tesseract => self.draw_tesseract(&p, rect),
+            VizMode::FlowField => self.draw_flow_field(&p, rect),
+            VizMode::Jellyfish => self.draw_jellyfish(&p, rect),
+            VizMode::Julia => self.draw_julia(&p, rect),
+            VizMode::Chronosphere => self.draw_chronosphere(&p, rect),
+            VizMode::Ferrofluid => self.draw_ferrofluid(&p, rect),
+            VizMode::LaserShow => self.draw_laser_show(&p, rect),
+            VizMode::Supernova => self.draw_supernova(&p, rect),
             VizMode::Both => {
                 let split = rect.top() + rect.height() * 0.62;
                 self.draw_spectrum(&p, Rect::from_min_max(rect.min, pos2(rect.right(), split)));

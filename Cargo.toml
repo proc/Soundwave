@@ -32,11 +32,16 @@ symphonia = { version = "0.6.1", features = ["all"] }
 [target.'cfg(windows)'.dependencies]
 # File type associations (see src/assoc.rs).
 winreg = "0.55"
+# Now playing in other apps (Spotify, browsers…) for listen mode (see src/engine/nowplaying.rs).
+windows = { version = "0.62", features = ["Media_Control", "Storage_Streams"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # PulseAudio host (pure Rust; PipeWire serves it too) for capturing system audio from the output's
 # monitor source. Playback stays on ALSA (see engine/output.rs).
 cpal = { version = "0.18.2", features = ["pulseaudio"] }
+# MPRIS over D-Bus, for what other players are playing in listen mode (see engine/nowplaying.rs).
+# Already in the build through egui's accessibility support.
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Finder "Open With…" / Dock drops (see src/macos_open.rs).
