@@ -84,7 +84,12 @@ On Linux, install the ALSA development headers first (`libasound2-dev` on Debian
 
 Each package comes with a `.sha256` checksum.
 
-**Automated releases:** `.github/workflows/release.yml` builds all three platforms. Push a tag such as `v0.1.0` and the packages are attached to a GitHub Release. You can also run the workflow by hand to get them as build artifacts.
+**Automated releases:** `.github/workflows/release.yml` builds all three platforms. There are two ways to publish a GitHub Release with the packages attached:
+
+- Push a tag that matches the version in `Cargo.toml`, such as `git tag v0.1.0 && git push origin v0.1.0`.
+- Or go to **Actions → Release → Run workflow** and tick **Publish a GitHub Release**. This tags the commit as `v<version>` for you.
+
+If you run it without ticking the box, it is a test build: the packages are kept as workflow artifacts and nothing is published. Either way, the run stops if that version has already been released, so bump `version` in `Cargo.toml` before each new release.
 
 **macOS signing:** without credentials the app is only *ad-hoc* signed. It runs fine on the Mac that built it, but on other Macs Gatekeeper blocks the first launch until the user right-clicks the app and chooses Open. To ship a properly signed and notarized DMG, use an Apple Developer ID:
 

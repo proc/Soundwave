@@ -49,7 +49,10 @@ name = "soundwave"
 section = "sound"
 priority = "optional"
 license-file = ["LICENSE", "0"]
-depends = "$auto"
+# winit and wgpu load these at runtime (dlopen), so dpkg-shlibdeps can't detect them.
+depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libvulkan1 | libegl1"
+# File dialogs use the XDG desktop portal.
+recommends = "xdg-desktop-portal"
 extended-description = "Gapless audio player with a 10-band equalizer, spectrum visualizer and waveform seek bar. Plays MP3, AAC/M4A, MP4, WAV, FLAC, ALAC, Ogg Vorbis, AIFF and more."
 assets = [
     ["target/release/soundwave", "usr/bin/", "755"],
