@@ -40,9 +40,28 @@ pub(super) struct Toast {
 }
 
 pub(super) struct Cover {
-    id: u64,
-    texture: Option<TextureHandle>,
-    tags: TagInfo,
+    pub(super) id: u64,
+    pub(super) texture: Option<TextureHandle>,
+    /// A tiny, blurred copy, stretched across the screen behind the full-screen view.
+    pub(super) backdrop: Option<TextureHandle>,
+    pub(super) tags: TagInfo,
+}
+
+/// Artwork loaded off the UI thread: track id, (artwork, blurred backdrop) and tags.
+type CoverMsg = (u64, Option<(ColorImage, ColorImage)>, TagInfo);
+
+/// Full-screen "now playing" view state (see fullscreen.rs).
+#[derive(Default)]
+pub(super) struct FullscreenState {
+    pub(super) on: bool,
+    /// The window was already OS full screen when we entered, so leave it that way on exit.
+    pub(super) was_native: bool,
+    /// The OS has reported the window as full screen since we asked for it.
+    pub(super) native_seen: bool,
+    pub(super) last_motion: Option<Instant>,
+    pub(super) last_pointer: Option<egui::Pos2>,
+    /// When the visualizer was last switched, to flash its name.
+    pub(super) mode_flash: Option<Instant>,
 }
 
 pub struct App {
@@ -50,9 +69,10 @@ pub struct App {
     pub(super) playlist: Arc<Mutex<Playlist>>,
     pub(super) scanner: Scanner,
     waveforms: WaveformLoader,
-    waveform: Option<Waveform>,
+    pub(super) waveform: Option<Waveform>,
     pub(super) viz: Visualizer,
     pub(super) viz_mode: VizMode,
+    pub(super) fs: FullscreenState,
     repaint: Arc<dyn Fn() + Send + Sync>,
 
     pub(super) status: Status,
@@ -74,9 +94,9 @@ pub struct App {
     file_types: super::file_types::FileTypesWindow,
     logo: Option<TextureHandle>,
 
-    cover: Option<Cover>,
-    cover_tx: Sender<(u64, Option<ColorImage>, TagInfo)>,
-    cover_rx: Receiver<(u64, Option<ColorImage>, TagInfo)>,
+    pub(super) cover: Option<Cover>,
+    cover_tx: Sender<CoverMsg>,
+    cover_rx: Receiver<CoverMsg>,
 
     // Playlist view state (used by library.rs).
     pub(super) search: String,
@@ -156,6 +176,7 @@ impl App {
             waveform: None,
             viz,
             viz_mode: saved.viz,
+            fs: FullscreenState::default(),
             repaint,
             status: Status::Stopped,
             seq: 0,
@@ -381,7 +402,7 @@ impl App {
             self.waveforms.request(id, path.clone(), move || r());
         }
         if self.cover.as_ref().map(|c| c.id) != Some(id) {
-            self.cover = Some(Cover { id, texture: None, tags: TagInfo::default() });
+            self.cover = Some(Cover { id, texture: None, backdrop: None, tags: TagInfo::default() });
             let tx = self.cover_tx.clone();
             let r = self.repaint.clone();
             std::thread::spawn(move || {
@@ -578,7 +599,9 @@ impl App {
 
         while let Ok((id, img, tags)) = self.cover_rx.try_recv() {
             if let Some(c) = self.cover.as_mut().filter(|c| c.id == id) {
+                let (img, blur) = img.unzip();
                 c.texture = img.map(|img| ctx.load_texture(format!("cover-{id}"), img, egui::TextureOptions::LINEAR));
+                c.backdrop = blur.map(|img| ctx.load_texture(format!("cover-blur-{id}"), img, egui::TextureOptions::LINEAR));
                 c.tags = tags;
             }
         }
@@ -688,9 +711,21 @@ impl App {
         if pressed(Key::R) {
             self.cycle_repeat();
         }
-        if pressed(Key::V) {
-            let i = VizMode::ALL.iter().position(|m| *m == self.viz_mode).unwrap_or(0);
-            self.viz_mode = VizMode::ALL[(i + 1) % VizMode::ALL.len()];
+        // Shift+V first: consume_key ignores extra Shift, so plain V would also match it.
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::V)) {
+            self.set_viz_mode(self.viz_mode.prev());
+        } else if pressed(Key::V) {
+            self.set_viz_mode(self.viz_mode.next());
+        }
+        if pressed(Key::F) || pressed(Key::F11) {
+            self.set_fullscreen(ctx, !self.fs.on);
+        }
+        if self.fs.on {
+            if pressed(Key::Escape) {
+                self.set_fullscreen(ctx, false);
+            }
+            // The playlist isn't on screen, so its keys don't apply.
+            return;
         }
         if pressed(Key::L) {
             self.show_playlist = true;
@@ -807,6 +842,11 @@ impl App {
                     ui.radio_value(&mut self.viz_mode, m, m.label());
                 }
                 ui.separator();
+                if ui.add(egui::Button::new("Enter Full Screen").shortcut_text("F")).clicked() {
+                    ui.close();
+                    let ctx = ui.ctx().clone();
+                    self.set_fullscreen(&ctx, true);
+                }
                 let label = if self.show_playlist { "Hide Playlist" } else { "Show Playlist" };
                 if ui.add(egui::Button::new(label).shortcut_text(ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::P)))).clicked() {
                     ui.close();
@@ -955,8 +995,11 @@ impl App {
                 _ => "📊",
             };
             if widgets::toggle_icon(ui, viz_label, self.viz_mode != VizMode::Off, "Visualizer mode (V)").clicked() {
-                let i = VizMode::ALL.iter().position(|m| *m == self.viz_mode).unwrap_or(0);
-                self.viz_mode = VizMode::ALL[(i + 1) % VizMode::ALL.len()];
+                self.set_viz_mode(self.viz_mode.next());
+            }
+            if widgets::toggle_icon(ui, "⛶", false, "Full screen (F)").clicked() {
+                let ctx = ui.ctx().clone();
+                self.set_fullscreen(&ctx, true);
             }
             if widgets::toggle_icon(ui, "☰", self.show_playlist, "Show/hide playlist (⌘P)").clicked() {
                 self.show_playlist = !self.show_playlist;
@@ -1045,21 +1088,16 @@ impl App {
         if self.viz_mode != VizMode::Off && viz_rect.height() > 40.0 {
             ui.painter().rect_filled(viz_rect, CornerRadius::same(12), theme::BG);
             let inner = viz_rect.shrink2(vec2(14.0, 12.0));
-            match self.viz_mode {
-                VizMode::Spectrum => self.viz.draw_spectrum(ui, inner),
-                VizMode::Scope => self.viz.draw_scope(ui, inner),
-                VizMode::Both => {
-                    let split = inner.top() + inner.height() * 0.62;
-                    self.viz.draw_spectrum(ui, egui::Rect::from_min_max(inner.min, egui::pos2(inner.right(), split)));
-                    self.viz.draw_scope(ui, egui::Rect::from_min_max(egui::pos2(inner.left(), split + 6.0), inner.max));
-                }
-                VizMode::Off => {}
-            }
+            self.viz.draw(self.viz_mode, &ui.painter_at(viz_rect), inner);
             // Level meter along the top edge.
             let lvl = (self.viz.level() * 2.5).min(1.0);
             let bar = egui::Rect::from_min_size(viz_rect.min + vec2(14.0, 6.0), vec2((viz_rect.width() - 28.0) * lvl, 2.0));
             ui.painter().rect_filled(bar, CornerRadius::same(1), theme::ACCENT.gamma_multiply(0.6));
-            ui.allocate_rect(viz_rect, egui::Sense::hover());
+            let resp = ui.allocate_rect(viz_rect, egui::Sense::click()).on_hover_text_at_pointer("Double-click for full screen");
+            if resp.double_clicked() {
+                let ctx = ui.ctx().clone();
+                self.set_fullscreen(&ctx, true);
+            }
         }
     }
 
@@ -1150,7 +1188,8 @@ impl App {
                         ("M".into(), "Mute"),
                         ("S".into(), "Shuffle"),
                         ("R".into(), "Cycle repeat mode"),
-                        ("V".into(), "Cycle visualizer"),
+                        ("V / Shift + V".into(), "Next / previous visualizer"),
+                        ("F or F11".into(), "Full screen (Esc to leave)"),
                         ("L".into(), "Reveal playing track"),
                         ("Enter".into(), "Play selected"),
                         ("Delete".into(), "Remove selected"),
@@ -1271,6 +1310,7 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         self.pump(ctx);
+        self.sync_fullscreen(ctx);
         let n = self.viz.ingest(&mut self.engine.viz);
         let dt = self.last_frame.elapsed().as_secs_f32().clamp(0.001, 0.1);
         self.last_frame = Instant::now();
@@ -1297,6 +1337,15 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.drop_overlay(&ctx);
+
+        if self.fs.on {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK)).show(ui, |ui| self.fullscreen_view(ui));
+            self.eq_window(&ctx);
+            self.info_windows(&ctx);
+            self.toasts(&ctx);
+            self.shortcuts(&ctx);
+            return;
+        }
 
         egui::Panel::top("menu")
             .frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin::symmetric(8, 4)))
@@ -1368,14 +1417,20 @@ fn cover_placeholder(ui: &mut Ui, size: f32) {
     p.text(r.center(), Align2::CENTER_CENTER, "♫", FontId::proportional(size * 0.4), Color32::WHITE.gamma_multiply(0.85));
 }
 
-/// Decodes embedded artwork, downscaling large images for texture upload.
-fn decode_cover(bytes: &[u8]) -> Option<ColorImage> {
+/// Decodes embedded artwork (downscaled for texture upload, up to 1000 px for full screen) and
+/// a small blurred copy for the full-screen backdrop.
+fn decode_cover(bytes: &[u8]) -> Option<(ColorImage, ColorImage)> {
     let img = image::load_from_memory(bytes).ok()?;
-    let img = if img.width() > 600 || img.height() > 600 {
-        img.resize(600, 600, image::imageops::FilterType::Triangle)
+    let img = if img.width() > 1000 || img.height() > 1000 {
+        img.resize(1000, 1000, image::imageops::FilterType::Triangle)
     } else {
         img
     };
-    let rgba = img.to_rgba8();
-    Some(ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()))
+    let to_color = |rgba: image::RgbaImage| {
+        ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw())
+    };
+    // Shrinking first keeps the blur cheap; linear filtering smooths it further when stretched.
+    let small = img.resize_exact(40, 40, image::imageops::FilterType::Triangle).to_rgba8();
+    let blurred = image::imageops::blur(&small, 3.0);
+    Some((to_color(img.to_rgba8()), to_color(blurred)))
 }

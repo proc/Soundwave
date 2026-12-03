@@ -10,7 +10,8 @@
 - **Gapless playback:** the next track is decoded and appended to the output buffer before the current one ends, so albums play without gaps.
 - **High-quality output:** a 32-bit float pipeline. When the file and device sample rates differ, a sinc resampler converts between them, with delay compensation so samples stay aligned. Surround audio is downmixed to stereo using ITU coefficients.
 - **10-band graphic equalizer** with preamp and presets (Bass Boost, Vocal, Rock, Electronic, …).
-- **Visualizer:** a 4096-point FFT spectrum analyzer (72 log-spaced bands with falling peak caps and a reflection), an oscilloscope, or both.
+- **Visualizer:** a 4096-point FFT spectrum analyzer (72 log-spaced bands with falling peak caps and a reflection) feeding nine modes: Spectrum, Mirror (bass in the middle, bars growing both ways), Halo (a ring of bars that pulses on kicks), Spectrogram (scrolling heat map), Ridgeline (recent spectra stacked into receding ridges), Oscilloscope, Attractor (a slowly turning phase portrait of the waveform), Nebula (particles streaming out of the center, bursting on kicks) and Spectrum + Scope.
+- **Full screen:** press F (or F11, ⛶ in the transport bar, or double-click the visualizer). The album artwork, blurred, fills the screen behind large artwork and titles, and the visualizer runs along the bottom or fills the screen (Halo puts the artwork inside its ring). Controls appear when you move the mouse; click to play/pause, Esc or double-click to leave.
 - **Waveform seek bar:** the whole track's waveform is drawn in the seek bar; click or drag to seek, and hover to see a timestamp.
 - **Playlist:** sortable, searchable and virtualized, so it stays smooth with tens of thousands of tracks. Tags (title, artist, album, duration) are read in the background, multi-select works with ⌘/Ctrl and Shift, and the right-click menu has Play, Play Next, Show in Finder and Remove.
 - **Album art** from embedded tags, or `cover.jpg` / `folder.png` next to the file.
@@ -47,7 +48,8 @@ On Linux, install the ALSA development headers first (`libasound2-dev` on Debian
 | ↑ / ↓ | Volume |
 | M | Mute |
 | S / R | Shuffle / cycle repeat mode |
-| V | Cycle visualizer mode |
+| V / Shift+V | Next / previous visualizer mode |
+| F or F11 | Full screen (Esc to leave) |
 | L | Scroll to playing track |
 | Enter / Delete | Play / remove selected |
 | ⌘A, ⌘F | Select all, search |

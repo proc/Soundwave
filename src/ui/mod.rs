@@ -2,6 +2,7 @@
 
 pub mod app;
 mod file_types;
+mod fullscreen;
 mod library;
 pub mod theme;
 pub mod visualizer;
