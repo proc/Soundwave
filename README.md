@@ -33,6 +33,8 @@ Files or folders passed on the command line are added and played:
 cargo run --release -- ~/Music/Album "some song.m4a"
 ```
 
+Only one Soundwave runs at a time. On Windows and Linux, launching it again (for example by double-clicking an audio file) hands the files to the window that is already open, which adds and plays them; launching it with no files brings that window to the front. On macOS, Finder already sends opened files to the running app.
+
 On Linux, install the ALSA development headers first (`libasound2-dev` on Debian/Ubuntu, `alsa-lib-devel` on Fedora).
 
 ## Keyboard shortcuts
@@ -128,6 +130,8 @@ rsvg-convert -w 512 -h 512 assets/icon.svg -o assets/icon.png
 cargo test                                         # unit tests (DSP, playlist logic, sorting)
 cargo run --release --example decode_check -- *.mp3 *.m4a   # decode files headlessly
 cargo run --release --example assoc_check                   # which app opens each file type
+cargo run --release --example single_instance -- /tmp/si &   # Windows/Linux: single-instance listener…
+cargo run --release --example single_instance -- /tmp/si a.mp3  # …and a second launch forwarding to it
 ```
 
 `decode_check` runs files through the full pipeline (decode → channel map → resample to 48 kHz → EQ) with no audio device, and prints codec, duration, peak level and tags. It is handy for checking format support.

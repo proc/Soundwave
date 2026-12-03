@@ -9,4 +9,6 @@ pub mod engine;
 pub mod macos_open;
 pub mod persist;
 pub mod playlist;
+#[cfg(not(target_os = "macos"))]
+pub mod single_instance;
 pub mod ui;

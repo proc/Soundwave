@@ -7,7 +7,20 @@ use std::path::PathBuf;
 
 fn main() -> eframe::Result {
     // Files/folders passed on the command line are added and played.
-    let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| p.exists()).collect();
+    // Made absolute so they still resolve if they're forwarded to an instance started elsewhere.
+    let files: Vec<PathBuf> = std::env::args_os()
+        .skip(1)
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
+        .map(|p| std::path::absolute(&p).unwrap_or(p))
+        .collect();
+
+    // Windows/Linux: a double-click launches a new process; hand its files to the running
+    // instance instead of playing alongside it. (macOS routes them to the running app itself.)
+    #[cfg(not(target_os = "macos"))]
+    if soundwave::single_instance::claim(&files) == soundwave::single_instance::Claim::Forwarded {
+        return Ok(());
+    }
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Soundwave")

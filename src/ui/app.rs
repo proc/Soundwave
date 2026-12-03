@@ -109,6 +109,11 @@ impl App {
             let r = repaint.clone();
             crate::macos_open::set_waker(move || r());
         }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let r = repaint.clone();
+            crate::single_instance::set_waker(move || r());
+        }
 
         let saved = persist::load();
         let playlist = Arc::new(Mutex::new(Playlist::default()));
@@ -1254,6 +1259,16 @@ impl eframe::App for App {
             if !opened.is_empty() {
                 self.add_paths(opened, true);
             }
+        }
+        // Files double-clicked while we're running arrive from the new process (see
+        // single_instance); a launch without files just brings the window forward.
+        #[cfg(not(target_os = "macos"))]
+        if let Some(opened) = crate::single_instance::take() {
+            if !opened.is_empty() {
+                self.add_paths(opened, true);
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         self.pump(ctx);
         let n = self.viz.ingest(&mut self.engine.viz);
