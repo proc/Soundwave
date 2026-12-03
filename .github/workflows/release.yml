@@ -37,7 +37,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Read version
         id: version
         run: echo "version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
@@ -68,7 +68,7 @@ jobs:
       HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
       HAS_NOTARY: ${{ secrets.APPLE_ID != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
@@ -110,7 +110,7 @@ jobs:
           BUNDLE_ID: ${{ vars.MACOS_BUNDLE_ID || 'dev.soundwave.player' }}
         run: ./packaging/macos/package.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos
           path: dist/*.dmg*
@@ -119,7 +119,7 @@ jobs:
     needs: check-version
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
@@ -135,7 +135,7 @@ jobs:
           Copy-Item LICENSE "$dir/LICENSE.txt"
           Compress-Archive -Path "$dir/*" -DestinationPath "dist/Soundwave-$version-windows-x64.zip" -Force
           (Get-FileHash "dist/Soundwave-$version-windows-x64.zip" -Algorithm SHA256).Hash.ToLower() + "  Soundwave-$version-windows-x64.zip" | Out-File -Encoding ascii "dist/Soundwave-$version-windows-x64.zip.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/*.zip*
@@ -145,7 +145,7 @@ jobs:
     # Oldest supported runner, for the widest glibc compatibility.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install build dependencies
@@ -167,7 +167,7 @@ jobs:
           cp assets/icon.png "$STAGE/soundwave.png"
           tar czf "dist/$STAGE.tar.gz" "$STAGE"
           cd dist && for f in *.deb *.tar.gz; do sha256sum "$f" > "$f.sha256"; done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: dist/*
@@ -177,11 +177,11 @@ jobs:
     needs: [check-version, macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           generate_release_notes: true
