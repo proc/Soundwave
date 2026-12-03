@@ -10,8 +10,14 @@
 - **Gapless playback:** the next track is decoded and appended to the output buffer before the current one ends, so albums play without gaps.
 - **High-quality output:** a 32-bit float pipeline. When the file and device sample rates differ, a sinc resampler converts between them, with delay compensation so samples stay aligned. Surround audio is downmixed to stereo using ITU coefficients.
 - **10-band graphic equalizer** with preamp and presets (Bass Boost, Vocal, Rock, Electronic, …).
-- **Visualizer:** a 4096-point FFT spectrum analyzer (72 log-spaced bands with falling peak caps and a reflection) feeding nine modes: Spectrum, Mirror (bass in the middle, bars growing both ways), Halo (a ring of bars that pulses on kicks), Spectrogram (scrolling heat map), Ridgeline (recent spectra stacked into receding ridges), Oscilloscope, Attractor (a slowly turning phase portrait of the waveform), Nebula (particles streaming out of the center, bursting on kicks) and Spectrum + Scope.
+- **Visualizer:** a 4096-point FFT spectrum analyzer (72 log-spaced bands with falling peak caps and a reflection) feeding fourteen modes:
+  - *Graphs:* Spectrum, Mirror (bass in the middle, bars growing both ways), Halo (a ring of bars that pulses on kicks), Spectrogram (scrolling heat map), Ridgeline (recent spectra stacked into receding ridges), Oscilloscope, Attractor (a slowly turning phase portrait of the waveform) and Spectrum + Scope.
+  - *Scenes:* Nebula (particles streaming out of the center, bursting on kicks), Galaxy (a spiral of stars and dust, bass in the core and treble at the rim, spinning faster with the music), Hyperspace (a tunnel of rings rushing at you, each ring a snapshot of the spectrum), Fireworks (kicks launch rockets that burst into falling sparks), Aurora (curtains of light over a mountain ridge) and Synthwave (a striped sunset over a neon wireframe landscape made from the spectrum history).
 - **Full screen:** press F (or F11, ⛶ in the transport bar, or double-click the visualizer). The album artwork, blurred, fills the screen behind large artwork and titles, and the visualizer runs along the bottom or fills the screen (Halo puts the artwork inside its ring). Controls appear when you move the mouse; click to play/pause, Esc or double-click to leave.
+- **Visualize system audio (listen mode):** press I (or 🎧 in the transport bar, or View → Visualize System Audio) and the visualizers run on whatever the computer is playing, such as Spotify, a browser or a game, while Soundwave's own playback pauses. The song title and artwork are shown too, for Spotify and Apple Music on macOS and for any MPRIS player on Linux (Spotify preferred; needs `playerctl`). Works in full screen. Requirements:
+  - **macOS 14.6 or later.** The first time, macOS asks for permission to record system audio, and to let Soundwave ask Spotify what is playing.
+  - **Windows:** WASAPI loopback on the default output. No titles or artwork yet.
+  - **Linux:** PulseAudio or PipeWire (with `pipewire-pulse`); records the default output's monitor.
 - **Waveform seek bar:** the whole track's waveform is drawn in the seek bar; click or drag to seek, and hover to see a timestamp.
 - **Playlist:** sortable, searchable and virtualized, so it stays smooth with tens of thousands of tracks. Tags (title, artist, album, duration) are read in the background, multi-select works with ⌘/Ctrl and Shift, and the right-click menu has Play, Play Next, Show in Finder and Remove.
 - **Album art** from embedded tags, or `cover.jpg` / `folder.png` next to the file.
@@ -50,6 +56,7 @@ On Linux, install the ALSA development headers first (`libasound2-dev` on Debian
 | S / R | Shuffle / cycle repeat mode |
 | V / Shift+V | Next / previous visualizer mode |
 | F or F11 | Full screen (Esc to leave) |
+| I | Visualize system audio (Spotify, browser…) |
 | L | Scroll to playing track |
 | Enter / Delete | Play / remove selected |
 | ⌘A, ⌘F | Select all, search |

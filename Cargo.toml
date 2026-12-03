@@ -33,6 +33,11 @@ symphonia = { version = "0.6.1", features = ["all"] }
 # File type associations (see src/assoc.rs).
 winreg = "0.55"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# PulseAudio host (pure Rust; PipeWire serves it too) for capturing system audio from the output's
+# monitor source. Playback stays on ALSA (see engine/output.rs).
+cpal = { version = "0.18.2", features = ["pulseaudio"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Finder "Open With…" / Dock drops (see src/macos_open.rs).
 objc2 = "0.6"

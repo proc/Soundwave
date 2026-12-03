@@ -4,6 +4,7 @@ pub mod app;
 mod file_types;
 mod fullscreen;
 mod library;
+mod listen;
 pub mod theme;
 pub mod visualizer;
 mod widgets;

@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use super::theme;
 
+mod scenes;
+
 const FFT_SIZE: usize = 4096;
 const HISTORY: usize = FFT_SIZE * 2;
 const BANDS: usize = 72;
@@ -38,11 +40,16 @@ pub enum VizMode {
     Ridgeline,
     Attractor,
     Nebula,
+    Galaxy,
+    Hyperspace,
+    Fireworks,
+    Aurora,
+    Synthwave,
 }
 
 impl VizMode {
     /// Menu and cycling order.
-    pub const ALL: [VizMode; 10] = [
+    pub const ALL: [VizMode; 15] = [
         VizMode::Spectrum,
         VizMode::Mirror,
         VizMode::Halo,
@@ -51,6 +58,11 @@ impl VizMode {
         VizMode::Scope,
         VizMode::Attractor,
         VizMode::Nebula,
+        VizMode::Galaxy,
+        VizMode::Hyperspace,
+        VizMode::Fireworks,
+        VizMode::Aurora,
+        VizMode::Synthwave,
         VizMode::Both,
         VizMode::Off,
     ];
@@ -65,6 +77,11 @@ impl VizMode {
             Self::Scope => "Oscilloscope",
             Self::Attractor => "Attractor",
             Self::Nebula => "Nebula",
+            Self::Galaxy => "Galaxy",
+            Self::Hyperspace => "Hyperspace",
+            Self::Fireworks => "Fireworks",
+            Self::Aurora => "Aurora",
+            Self::Synthwave => "Synthwave",
             Self::Both => "Spectrum + Scope",
             Self::Off => "Off",
         }
@@ -73,7 +90,19 @@ impl VizMode {
     /// In full screen, fills the whole screen behind the artwork instead of a band along the
     /// bottom.
     pub fn is_backdrop(self) -> bool {
-        matches!(self, Self::Halo | Self::Spectrogram | Self::Ridgeline | Self::Attractor | Self::Nebula)
+        matches!(
+            self,
+            Self::Halo
+                | Self::Spectrogram
+                | Self::Ridgeline
+                | Self::Attractor
+                | Self::Nebula
+                | Self::Galaxy
+                | Self::Hyperspace
+                | Self::Fireworks
+                | Self::Aurora
+                | Self::Synthwave
+        )
     }
 
     pub fn next(self) -> Self {
@@ -125,6 +154,9 @@ pub struct Visualizer {
     gain: f32,
     particles: Vec<Particle>,
     rng: u64,
+    /// Band frames recorded so far (the synthwave landscape scrolls by it).
+    row_count: u64,
+    scenes: scenes::Scenes,
 }
 
 impl Visualizer {
@@ -138,7 +170,7 @@ impl Visualizer {
             })
             .collect();
         let fft_scratch = vec![Complex32::default(); fft.get_inplace_scratch_len()];
-        Self {
+        let mut v = Self {
             history: vec![0.0; HISTORY],
             write: 0,
             fft,
@@ -162,7 +194,11 @@ impl Visualizer {
             gain: 0.1,
             particles: Vec::with_capacity(MAX_PARTICLES),
             rng: 0x9E37_79B9_7F4A_7C15,
-        }
+            row_count: 0,
+            scenes: scenes::Scenes::new(),
+        };
+        v.seed_scenes();
+        v
     }
 
     /// Pulls new samples from the audio tap. Returns how many arrived.
@@ -264,6 +300,7 @@ impl Visualizer {
             self.rows[self.rows_head] = self.bands;
             self.rows_head = (self.rows_head + 1) % ROWS;
             self.spectro_dirty = true;
+            self.row_count += 1;
             pushed += 1;
             if pushed >= 4 {
                 self.row_acc = 0.0;
@@ -271,6 +308,7 @@ impl Visualizer {
         }
 
         self.step_particles(dt, kicked);
+        self.step_scenes(dt, kicked);
     }
 
     fn step_particles(&mut self, dt: f32, kicked: bool) {
@@ -322,7 +360,7 @@ impl Visualizer {
     }
 
     pub fn is_silent(&self) -> bool {
-        self.bands.iter().all(|b| *b < 0.002) && self.peaks.iter().all(|p| *p < 0.002) && self.particles.is_empty()
+        self.bands.iter().all(|b| *b < 0.002) && self.peaks.iter().all(|p| *p < 0.002) && self.particles.is_empty() && self.scenes.is_idle()
     }
 
     /// Center and inner radius of the [`VizMode::Halo`] ring drawn in `rect`.
@@ -343,6 +381,11 @@ impl Visualizer {
             VizMode::Scope => self.draw_scope(&p, rect),
             VizMode::Attractor => self.draw_attractor(&p, rect),
             VizMode::Nebula => self.draw_nebula(&p, rect),
+            VizMode::Galaxy => self.draw_galaxy(&p, rect),
+            VizMode::Hyperspace => self.draw_hyperspace(&p, rect),
+            VizMode::Fireworks => self.draw_fireworks(&p, rect),
+            VizMode::Aurora => self.draw_aurora(&p, rect),
+            VizMode::Synthwave => self.draw_synthwave(&p, rect),
             VizMode::Both => {
                 let split = rect.top() + rect.height() * 0.62;
                 self.draw_spectrum(&p, Rect::from_min_max(rect.min, pos2(rect.right(), split)));
@@ -640,5 +683,28 @@ mod tests {
         assert!(v.bands[..10].iter().any(|b| *b > 0.5), "60 Hz should light the low bands");
         assert!(!v.particles.is_empty());
         assert!(v.particles.len() <= MAX_PARTICLES);
+    }
+
+    #[test]
+    fn every_mode_draws() {
+        let mut v = Visualizer::new(44_100);
+        for (i, s) in v.history.iter_mut().enumerate() {
+            *s = (i as f32 * TAU * 80.0 / 44_100.0).sin() * 0.7;
+        }
+        for _ in 0..90 {
+            v.analyze(1.0 / 60.0);
+        }
+        v.explode(vec2(0.8, 0.6), 0.3);
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let painter = ui.painter().clone();
+            for rect in [Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0)), Rect::from_min_size(pos2(10.0, 10.0), vec2(600.0, 120.0))] {
+                for m in VizMode::ALL {
+                    v.draw(m, &painter, rect);
+                }
+            }
+        });
+        out.textures_delta.clear(); // No renderer here to hand the font atlas to.
+        assert!(!v.scenes.is_idle());
     }
 }

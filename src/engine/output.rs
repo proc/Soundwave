@@ -46,9 +46,19 @@ pub struct Output {
     pub device_name: String,
 }
 
-/// Lists output device names on the default host.
+/// The host used for playback. On Linux this stays ALSA: the PulseAudio host is compiled in
+/// only for capturing system audio (see capture.rs), and cpal would otherwise prefer it.
+fn host() -> cpal::Host {
+    #[cfg(target_os = "linux")]
+    if let Ok(h) = cpal::host_from_id(cpal::HostId::Alsa) {
+        return h;
+    }
+    cpal::default_host()
+}
+
+/// Lists output device names on the playback host.
 pub fn device_names() -> Vec<String> {
-    let host = cpal::default_host();
+    let host = host();
     host.output_devices()
         .map(|devs| devs.filter_map(|d| d.description().ok().map(|d| d.name().to_string())).collect())
         .unwrap_or_default()
@@ -61,7 +71,7 @@ pub fn open(
     ring_seconds: f32,
     viz: rtrb::Producer<f32>,
 ) -> Result<(Output, rtrb::Producer<f32>), String> {
-    let host = cpal::default_host();
+    let host = host();
     let device = preferred
         .and_then(|name| {
             host.output_devices().ok()?.find(|d| {

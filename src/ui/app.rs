@@ -73,7 +73,7 @@ pub struct App {
     pub(super) viz: Visualizer,
     pub(super) viz_mode: VizMode,
     pub(super) fs: FullscreenState,
-    repaint: Arc<dyn Fn() + Send + Sync>,
+    pub(super) repaint: Arc<dyn Fn() + Send + Sync>,
 
     pub(super) status: Status,
     seq: u64,
@@ -95,6 +95,8 @@ pub struct App {
     logo: Option<TextureHandle>,
 
     pub(super) cover: Option<Cover>,
+    /// Visualizing system audio (another player) instead of our own playback.
+    pub(super) listen: Option<super::listen::Listen>,
     cover_tx: Sender<CoverMsg>,
     cover_rx: Receiver<CoverMsg>,
 
@@ -195,6 +197,7 @@ impl App {
             file_types: Default::default(),
             logo: None,
             cover: None,
+            listen: None,
             cover_tx,
             cover_rx,
             search: String::new(),
@@ -233,6 +236,7 @@ impl App {
 
     pub(super) fn play_id(&mut self, id: u64, start: f64) {
         let Some(path) = self.playlist.lock().get(id).map(|t| t.path.clone()) else { return };
+        self.stop_listening();
         self.seq += 1;
         self.engine.send(Command::Play { id, path, start, seq: self.seq });
         self.engine.set_paused(false);
@@ -250,6 +254,7 @@ impl App {
                 self.status = Status::Paused;
             }
             Status::Paused => {
+                self.stop_listening();
                 self.engine.set_paused(false);
                 self.status = Status::Playing;
             }
@@ -476,7 +481,9 @@ impl App {
         match self.engine.switch_device(name.as_deref()) {
             Ok(()) => {
                 self.device_pref = name;
-                self.viz.rate = self.engine.rate();
+                if self.listen.is_none() {
+                    self.viz.rate = self.engine.rate();
+                }
                 self.toast(format!("Output: {}", self.engine.device_name()), false);
                 if let (Some(id), Status::Playing | Status::Paused) = (id, was) {
                     self.play_id(id, pos);
@@ -717,6 +724,9 @@ impl App {
         } else if pressed(Key::V) {
             self.set_viz_mode(self.viz_mode.next());
         }
+        if pressed(Key::I) {
+            self.toggle_listen();
+        }
         if pressed(Key::F) || pressed(Key::F11) {
             self.set_fullscreen(ctx, !self.fs.on);
         }
@@ -842,6 +852,15 @@ impl App {
                     ui.radio_value(&mut self.viz_mode, m, m.label());
                 }
                 ui.separator();
+                let mut listening = self.listen.is_some();
+                if ui
+                    .add(egui::Checkbox::new(&mut listening, "Visualize System Audio"))
+                    .on_hover_text("Run the visualizers on what the computer is playing, e.g. Spotify (I)")
+                    .changed()
+                {
+                    ui.close();
+                    self.toggle_listen();
+                }
                 if ui.add(egui::Button::new("Enter Full Screen").shortcut_text("F")).clicked() {
                     ui.close();
                     let ctx = ui.ctx().clone();
@@ -990,6 +1009,10 @@ impl App {
             if widgets::toggle_icon(ui, "🎚", self.eq.enabled, "Equalizer (⌘E)").clicked() {
                 self.show_eq = !self.show_eq;
             }
+            let tip = if self.listen.is_some() { "Stop visualizing system audio (I)" } else { "Visualize system audio, e.g. Spotify (I)" };
+            if widgets::toggle_icon(ui, "🎧", self.listen.is_some(), tip).clicked() {
+                self.toggle_listen();
+            }
             let viz_label = match self.viz_mode {
                 VizMode::Off => "◻",
                 _ => "📊",
@@ -1010,6 +1033,11 @@ impl App {
 
     fn now_playing(&mut self, ui: &mut Ui) {
         let rect = ui.available_rect_before_wrap();
+        if self.listen.is_some() {
+            self.listen_header(ui, rect);
+            self.viz_panel(ui);
+            return;
+        }
         let track = self.now.and_then(|id| self.playlist.lock().get(id).cloned());
         let Some(track) = track else {
             self.empty_state(ui);
@@ -1083,6 +1111,11 @@ impl App {
             });
         });
 
+        self.viz_panel(ui);
+    }
+
+    /// The visualizer under the "now playing" header.
+    fn viz_panel(&mut self, ui: &mut Ui) {
         ui.add_space(14.0);
         let viz_rect = ui.available_rect_before_wrap();
         if self.viz_mode != VizMode::Off && viz_rect.height() > 40.0 {
@@ -1190,6 +1223,7 @@ impl App {
                         ("R".into(), "Cycle repeat mode"),
                         ("V / Shift + V".into(), "Next / previous visualizer"),
                         ("F or F11".into(), "Full screen (Esc to leave)"),
+                        ("I".into(), "Visualize system audio (Spotify, browser…)"),
                         ("L".into(), "Reveal playing track"),
                         ("Enter".into(), "Play selected"),
                         ("Delete".into(), "Remove selected"),
@@ -1311,7 +1345,18 @@ impl eframe::App for App {
         }
         self.pump(ctx);
         self.sync_fullscreen(ctx);
-        let n = self.viz.ingest(&mut self.engine.viz);
+        self.pump_listen(ctx);
+        let n = match self.listen.as_mut() {
+            Some(l) => {
+                // Our own (paused) output isn't what's on screen; keep its tap drained.
+                let stale = self.engine.viz.slots();
+                if let Ok(c) = self.engine.viz.read_chunk(stale) {
+                    c.commit_all();
+                }
+                self.viz.ingest(&mut l.capture.rx)
+            }
+            None => self.viz.ingest(&mut self.engine.viz),
+        };
         let dt = self.last_frame.elapsed().as_secs_f32().clamp(0.001, 0.1);
         self.last_frame = Instant::now();
         if n > 0 || !self.viz.is_silent() {
@@ -1327,7 +1372,7 @@ impl eframe::App for App {
         }
 
         // Animate while audio flows or the bars are still settling; otherwise idle.
-        if self.status == Status::Playing || !self.viz.is_silent() {
+        if self.status == Status::Playing || self.listen.is_some() || !self.viz.is_silent() {
             ctx.request_repaint();
         } else if self.status != Status::Stopped || !self.segments.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -1378,7 +1423,7 @@ impl eframe::App for App {
     }
 }
 
-fn badge(ui: &mut Ui, text: &str) -> egui::Response {
+pub(super) fn badge(ui: &mut Ui, text: &str) -> egui::Response {
     egui::Frame::new()
         .fill(theme::SURFACE)
         .stroke(egui::Stroke::new(1.0, theme::BORDER))
@@ -1402,7 +1447,7 @@ fn eq_slider(ui: &mut Ui, v: &mut f32, range: std::ops::RangeInclusive<f32>, lab
     });
 }
 
-fn cover_placeholder(ui: &mut Ui, size: f32) {
+pub(super) fn cover_placeholder(ui: &mut Ui, size: f32) {
     let (r, _) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
     let mut mesh = egui::Mesh::default();
     let c = [theme::ACCENT.gamma_multiply(0.5), theme::ACCENT2.gamma_multiply(0.5), theme::ACCENT3.gamma_multiply(0.4), theme::ACCENT2.gamma_multiply(0.35)];
@@ -1419,7 +1464,7 @@ fn cover_placeholder(ui: &mut Ui, size: f32) {
 
 /// Decodes embedded artwork (downscaled for texture upload, up to 1000 px for full screen) and
 /// a small blurred copy for the full-screen backdrop.
-fn decode_cover(bytes: &[u8]) -> Option<(ColorImage, ColorImage)> {
+pub(super) fn decode_cover(bytes: &[u8]) -> Option<(ColorImage, ColorImage)> {
     let img = image::load_from_memory(bytes).ok()?;
     let img = if img.width() > 1000 || img.height() > 1000 {
         img.resize(1000, 1000, image::imageops::FilterType::Triangle)

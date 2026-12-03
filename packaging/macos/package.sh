@@ -83,6 +83,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+  <key>NSAudioCaptureUsageDescription</key><string>Soundwave can visualize the audio other apps play, such as Spotify.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Soundwave shows the song Spotify or Music is playing while it visualizes system audio.</string>
   <key>CFBundleDocumentTypes</key>
   <array>
 $(doc_type "Audio" public.audio public.mp3 public.mpeg-4-audio com.apple.m4a-audio \
@@ -98,7 +100,7 @@ plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 echo "==> Signing"
 if [ -n "${SIGN_IDENTITY:-}" ]; then
-    codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
+    codesign --force --options runtime --timestamp --entitlements packaging/macos/entitlements.plist --sign "$SIGN_IDENTITY" "$APP"
 else
     echo "    (ad-hoc: set SIGN_IDENTITY to a Developer ID for distribution outside this Mac)"
     codesign --force --sign - "$APP"

@@ -86,7 +86,7 @@ impl App {
             self.fs.last_pointer = pointer;
             self.fs.last_motion = Some(now);
         }
-        let active = self.fs.last_motion.is_some_and(|t| now - t < CONTROLS_IDLE) || self.status != Status::Playing;
+        let active = self.fs.last_motion.is_some_and(|t| now - t < CONTROLS_IDLE) || (self.status != Status::Playing && self.listen.is_none());
         let controls_a = ctx.animate_bool_with_time(egui::Id::unique("soundwave-fs-controls"), active, 0.3);
         if controls_a == 0.0 {
             ctx.set_cursor_icon(CursorIcon::None);
@@ -95,11 +95,19 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
 
-        let track = self.now.and_then(|id| self.playlist.lock().get(id).cloned());
-        let cover = self.cover.as_ref().filter(|c| Some(c.id) == self.now);
-        let art = cover.and_then(|c| c.texture.clone());
-        let backdrop = cover.and_then(|c| c.backdrop.clone());
-        let tags = cover.map(|c| c.tags.clone()).unwrap_or_default();
+        let (track, art, backdrop, tags) = match &self.listen {
+            // Visualizing another player: its titles and artwork.
+            Some(l) => (Some(l.display_track()), l.art.clone(), l.backdrop.clone(), Default::default()),
+            None => {
+                let cover = self.cover.as_ref().filter(|c| Some(c.id) == self.now);
+                (
+                    self.now.and_then(|id| self.playlist.lock().get(id).cloned()),
+                    cover.and_then(|c| c.texture.clone()),
+                    cover.and_then(|c| c.backdrop.clone()),
+                    cover.map(|c| c.tags.clone()).unwrap_or_default(),
+                )
+            }
+        };
         let beat = self.viz.beat();
 
         // 1. Backdrop.
@@ -198,18 +206,14 @@ impl App {
     fn fullscreen_controls(&mut self, ui: &mut Ui) {
         let (_, pos) = self.position();
         let dur = self.duration();
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(format_time(pos)).monospace().color(theme::TEXT));
-            let avail = ui.available_width() - 52.0;
-            ui.allocate_ui(vec2(avail, 32.0), |ui| {
-                let peaks = self.waveform.as_ref().filter(|w| Some(w.id) == self.now).map(|w| (w.peaks.as_slice(), w.seconds));
-                let bar = SeekBar { position: pos, duration: dur.unwrap_or(pos.max(1.0)), peaks, enabled: self.now.is_some() && dur.is_some() };
-                if let Some(t) = widgets::seek_bar(ui, bar, 30.0) {
-                    self.seek(t);
-                }
-            });
-            ui.label(RichText::new(dur.map(format_time).unwrap_or_else(|| "--:--".into())).monospace().color(theme::TEXT));
-        });
+        let listening = self.listen.is_some();
+        if listening {
+            ui.add_space(14.0);
+            ui.label(RichText::new("LISTENING · SYSTEM AUDIO").size(12.0).strong().color(theme::ACCENT));
+            ui.add_space(4.0);
+        } else {
+            self.fullscreen_seek(ui, pos, dur);
+        }
         let row = ui.available_rect_before_wrap();
         let third = row.width() / 3.0;
         let h = 56.0;
@@ -225,6 +229,14 @@ impl App {
             }
         });
         ui.scope_builder(UiBuilder::new().max_rect(cell(1.0)).layout(Layout::left_to_right(Align::Center)), |ui| {
+            if listening {
+                let b = egui::Button::new(RichText::new("🎧  Stop listening").size(15.0)).min_size(vec2(170.0, 40.0)).corner_radius(20);
+                ui.add_space(((ui.available_width() - 170.0) * 0.5).max(0.0));
+                if ui.add(b).on_hover_text("Back to Soundwave's own playback (I)").clicked() {
+                    self.toggle_listen();
+                }
+                return;
+            }
             let w = 40.0 * 2.0 + 56.0 + 8.0 * 2.0;
             ui.add_space(((ui.available_width() - w) * 0.5).max(0.0));
             if widgets::transport_button(ui, Icon::Prev, 40.0, false, "Previous (P)").clicked() {
@@ -243,6 +255,9 @@ impl App {
                 let ctx = ui.ctx().clone();
                 self.set_fullscreen(&ctx, false);
             }
+            if listening {
+                return;
+            }
             ui.add_space(6.0);
             let mut v = self.volume;
             if widgets::volume_slider(ui, &mut v, 110.0) {
@@ -254,6 +269,21 @@ impl App {
             }
         });
         ui.allocate_rect(Rect::from_min_size(row.min, vec2(row.width(), h)), Sense::hover());
+    }
+
+    fn fullscreen_seek(&mut self, ui: &mut Ui, pos: f64, dur: Option<f64>) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format_time(pos)).monospace().color(theme::TEXT));
+            let avail = ui.available_width() - 52.0;
+            ui.allocate_ui(vec2(avail, 32.0), |ui| {
+                let peaks = self.waveform.as_ref().filter(|w| Some(w.id) == self.now).map(|w| (w.peaks.as_slice(), w.seconds));
+                let bar = SeekBar { position: pos, duration: dur.unwrap_or(pos.max(1.0)), peaks, enabled: self.now.is_some() && dur.is_some() };
+                if let Some(t) = widgets::seek_bar(ui, bar, 30.0) {
+                    self.seek(t);
+                }
+            });
+            ui.label(RichText::new(dur.map(format_time).unwrap_or_else(|| "--:--".into())).monospace().color(theme::TEXT));
+        });
     }
 }
 

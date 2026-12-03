@@ -1,8 +1,10 @@
 //! Audio engine: owns the output stream and talks to the decoder thread.
 
+pub mod capture;
 pub mod decoder;
 pub mod dsp;
 pub mod meta;
+pub mod nowplaying;
 pub mod output;
 pub mod source;
 pub mod waveform;
