@@ -3551,7 +3551,7 @@ dependencies = [
 
 [[package]]
 name = "soundwave"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "block2 0.6.2",
  "cpal",
