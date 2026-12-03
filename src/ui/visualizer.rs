@@ -29,6 +29,32 @@ const ROWS: usize = 240;
 const ROW_RATE: f32 = 50.0;
 const MAX_PARTICLES: usize = 1800;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum VizCategory {
+    Classic,
+    Cosmic,
+    Energy,
+    Organic,
+}
+
+impl VizCategory {
+    pub const ALL: [VizCategory; 4] = [
+        VizCategory::Classic,
+        VizCategory::Cosmic,
+        VizCategory::Energy,
+        VizCategory::Organic,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Classic => "Classic",
+            Self::Cosmic => "Cosmic",
+            Self::Energy => "Light & Energy",
+            Self::Organic => "Organic & Geometric",
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
 pub enum VizMode {
     #[default]
@@ -59,11 +85,12 @@ pub enum VizMode {
     Ferrofluid,
     LaserShow,
     Supernova,
+    CosmicCat,
 }
 
 impl VizMode {
     /// Menu and cycling order.
-    pub const ALL: [VizMode; 27] = [
+    pub const ALL: [VizMode; 28] = [
         VizMode::Spectrum,
         VizMode::Mirror,
         VizMode::Halo,
@@ -89,6 +116,7 @@ impl VizMode {
         VizMode::Ferrofluid,
         VizMode::LaserShow,
         VizMode::Supernova,
+        VizMode::CosmicCat,
         VizMode::Both,
         VizMode::Off,
     ];
@@ -120,6 +148,7 @@ impl VizMode {
             Self::Ferrofluid => "Ferrofluid",
             Self::LaserShow => "Laser Show",
             Self::Supernova => "Supernova",
+            Self::CosmicCat => "Cosmic Cat",
             Self::Both => "Spectrum + Scope",
             Self::Off => "Off",
         }
@@ -152,7 +181,41 @@ impl VizMode {
                 | Self::Ferrofluid
                 | Self::LaserShow
                 | Self::Supernova
+                | Self::CosmicCat
         )
+    }
+
+    pub fn category(self) -> VizCategory {
+        match self {
+            Self::Spectrum
+            | Self::Mirror
+            | Self::Halo
+            | Self::Spectrogram
+            | Self::Ridgeline
+            | Self::Scope
+            | Self::Attractor
+            | Self::Both
+            | Self::Off => VizCategory::Classic,
+            Self::Nebula
+            | Self::Galaxy
+            | Self::Hyperspace
+            | Self::BlackHole
+            | Self::Supernova
+            | Self::Chronosphere
+            | Self::CosmicCat => VizCategory::Cosmic,
+            Self::Fireworks
+            | Self::Aurora
+            | Self::Synthwave
+            | Self::Plasma
+            | Self::Lightning
+            | Self::LaserShow => VizCategory::Energy,
+            Self::Kaleidoscope
+            | Self::Tesseract
+            | Self::FlowField
+            | Self::Jellyfish
+            | Self::Julia
+            | Self::Ferrofluid => VizCategory::Organic,
+        }
     }
 
     pub fn next(self) -> Self {
@@ -461,6 +524,7 @@ impl Visualizer {
             VizMode::Ferrofluid => self.draw_ferrofluid(&p, rect),
             VizMode::LaserShow => self.draw_laser_show(&p, rect),
             VizMode::Supernova => self.draw_supernova(&p, rect),
+            VizMode::CosmicCat => self.draw_cosmic_cat(&p, rect),
             VizMode::Both => {
                 let split = rect.top() + rect.height() * 0.62;
                 self.draw_spectrum(&p, Rect::from_min_max(rect.min, pos2(rect.right(), split)));
@@ -741,6 +805,7 @@ mod tests {
     fn mode_cycle_round_trips() {
         for m in VizMode::ALL {
             assert_eq!(m.next().prev(), m);
+            assert!(VizCategory::ALL.contains(&m.category()));
         }
         assert_eq!(VizMode::Off.next(), VizMode::Spectrum);
     }

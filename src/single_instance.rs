@@ -172,7 +172,7 @@ fn send(mut stream: impl Read + Write, prefix: &[u8], paths: &[PathBuf]) -> io::
     if ack[0] == ACK { Ok(()) } else { Err(io::Error::new(io::ErrorKind::InvalidData, "bad ack")) }
 }
 
-/// Server side: reads one message, acks it and queues the paths.
+/// Server side: reads one message, queues the paths and acks it.
 fn receive(mut stream: impl Read + Write, token: &[u8]) -> io::Result<()> {
     if !token.is_empty() {
         let mut got = vec![0u8; token.len()];
@@ -182,9 +182,10 @@ fn receive(mut stream: impl Read + Write, token: &[u8]) -> io::Result<()> {
         }
     }
     let paths = decode(&mut stream)?;
-    stream.write_all(&[ACK])?;
+    // Queue before acking, so once the sender sees the ack (and exits) the paths are already
+    // waiting for `take`.
     deliver(paths);
-    Ok(())
+    stream.write_all(&[ACK])
 }
 
 // ---- Unix: domain socket ---------------------------------------------------------------------

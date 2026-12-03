@@ -9,8 +9,9 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use egui::{Align, Align2, Color32, ColorImage, CornerRadius, FontId, Key, Layout, RichText, TextureHandle, Ui, vec2};
 use parking_lot::Mutex;
 
+use super::settings::SettingsTab;
 use super::theme;
-use super::visualizer::{VizMode, Visualizer};
+use super::visualizer::{VizCategory, VizMode, Visualizer};
 use super::widgets::{self, Icon, SeekBar, format_time};
 use crate::engine::dsp::EqSettings;
 use crate::engine::meta::{ScanResult, Scanner, TagInfo, read_tags};
@@ -89,9 +90,11 @@ pub struct App {
     pub(super) muted: bool,
     pub(super) eq: EqSettings,
     pub(super) show_eq: bool,
+    pub(super) show_settings: bool,
+    pub(super) settings_tab: SettingsTab,
     show_shortcuts: bool,
     show_about: bool,
-    file_types: super::file_types::FileTypesWindow,
+    pub(super) file_types: super::file_types::FileTypesWindow,
     logo: Option<TextureHandle>,
 
     pub(super) cover: Option<Cover>,
@@ -110,12 +113,16 @@ pub struct App {
     pub(super) scroll_to_current: bool,
     pub(super) follow_playing: bool,
     pub(super) show_playlist: bool,
+    /// The visualizer fills the window behind the UI (outside full screen).
+    pub(super) viz_background: bool,
+    pub(super) viz_bg_dim: f32,
+    pub(super) fs_hide_info: bool,
     pub(super) focus_search: bool,
     autoplay_next_add: bool,
 
     toasts: Vec<Toast>,
-    devices: Vec<String>,
-    device_pref: Option<String>,
+    pub(super) devices: Vec<String>,
+    pub(super) device_pref: Option<String>,
     last_save: Instant,
     last_frame: Instant,
     title: String,
@@ -192,6 +199,8 @@ impl App {
             muted: saved.muted,
             eq: saved.eq.clone(),
             show_eq: false,
+            show_settings: false,
+            settings_tab: SettingsTab::Visualizer,
             show_shortcuts: false,
             show_about: false,
             file_types: Default::default(),
@@ -209,6 +218,9 @@ impl App {
             scroll_to_current: true,
             follow_playing: saved.follow_playing,
             show_playlist: saved.show_playlist,
+            viz_background: saved.viz_background,
+            viz_bg_dim: saved.viz_bg_dim.clamp(0.0, MAX_BG_DIM),
+            fs_hide_info: saved.fs_hide_info,
             focus_search: false,
             autoplay_next_add: false,
             toasts: Vec::new(),
@@ -474,7 +486,7 @@ impl App {
         self.selected.clear();
     }
 
-    fn switch_device(&mut self, name: Option<String>) {
+    pub(super) fn switch_device(&mut self, name: Option<String>) {
         let (id, pos) = self.position();
         let was = self.status;
         self.stop();
@@ -646,6 +658,9 @@ impl App {
             device: self.device_pref.clone(),
             follow_playing: self.follow_playing,
             show_playlist: self.show_playlist,
+            viz_background: self.viz_background,
+            viz_bg_dim: self.viz_bg_dim,
+            fs_hide_info: self.fs_hide_info,
         }
     }
 
@@ -669,14 +684,21 @@ impl App {
             self.open_files_dialog();
         }
         if pressed_cmd(Key::F, false) {
-            self.show_playlist = true;
+            self.reveal_playlist();
             self.focus_search = true;
         }
         if pressed_cmd(Key::P, false) {
-            self.show_playlist = !self.show_playlist;
+            self.toggle_playlist();
         }
         if pressed_cmd(Key::E, false) {
             self.show_eq = !self.show_eq;
+        }
+        if pressed_cmd(Key::Comma, false) {
+            if self.show_settings {
+                self.show_settings = false;
+            } else {
+                self.open_settings(self.settings_tab);
+            }
         }
         if typing {
             return;
@@ -724,6 +746,9 @@ impl App {
         } else if pressed(Key::V) {
             self.set_viz_mode(self.viz_mode.next());
         }
+        if pressed(Key::B) {
+            self.viz_background = !self.viz_background;
+        }
         if pressed(Key::I) {
             self.toggle_listen();
         }
@@ -734,15 +759,22 @@ impl App {
             if pressed(Key::Escape) {
                 self.set_fullscreen(ctx, false);
             }
+            if pressed(Key::H) {
+                self.fs_hide_info = !self.fs_hide_info;
+            }
             // The playlist isn't on screen, so its keys don't apply.
             return;
         }
+        if self.show_settings && pressed(Key::Escape) {
+            self.show_settings = false;
+            return;
+        }
         if pressed(Key::L) {
-            self.show_playlist = true;
+            self.reveal_playlist();
             self.scroll_to_current = true;
         }
         // The rest act on the playlist selection, so only while it's visible.
-        if !self.show_playlist {
+        if !self.show_playlist || self.show_settings {
             return;
         }
         if pressed(Key::Enter)
@@ -791,9 +823,9 @@ impl App {
                     self.clear_playlist();
                 }
                 ui.separator();
-                if ui.button("File Types…").clicked() {
+                if ui.add(egui::Button::new("Settings…").shortcut_text(ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::Comma)))).clicked() {
                     ui.close();
-                    self.file_types.open = true;
+                    self.open_settings(self.settings_tab);
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
@@ -829,80 +861,63 @@ impl App {
                     self.seek_relative(-5.0);
                 }
                 ui.separator();
-                let mut shuffle = self.playlist.lock().shuffle;
-                if ui.checkbox(&mut shuffle, "Shuffle").changed() {
-                    self.toggle_shuffle();
-                }
-                let mut repeat = self.playlist.lock().repeat;
-                ui.menu_button("Repeat", |ui| {
-                    ui.radio_value(&mut repeat, RepeatMode::Off, "Off");
-                    ui.radio_value(&mut repeat, RepeatMode::All, "All");
-                    ui.radio_value(&mut repeat, RepeatMode::One, "One");
-                });
-                self.playlist.lock().repeat = repeat;
-                ui.separator();
                 if ui.add(egui::Button::new("Equalizer…").shortcut_text(ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::E)))).clicked() {
                     ui.close();
                     self.show_eq = true;
                 }
             });
             ui.menu_button("View", |ui| {
-                ui.label(RichText::new("Visualizer").color(theme::TEXT_DIM).small());
-                for m in VizMode::ALL {
-                    ui.radio_value(&mut self.viz_mode, m, m.label());
-                }
+                ui.menu_button("Visualizer", |ui| {
+                    for cat in VizCategory::ALL {
+                        ui.menu_button(cat.label(), |ui| {
+                            for m in VizMode::ALL.into_iter().filter(|m| m.category() == cat) {
+                                if ui.radio(self.viz_mode == m, m.label()).clicked() {
+                                    self.set_viz_mode(m);
+                                    ui.close();
+                                }
+                            }
+                        });
+                    }
+                    ui.separator();
+                    if ui.add(egui::Button::new("Next Visualizer").shortcut_text("V")).clicked() {
+                        self.set_viz_mode(self.viz_mode.next());
+                        ui.close();
+                    }
+                    if ui.add(egui::Button::new("Previous Visualizer").shortcut_text("⇧V")).clicked() {
+                        self.set_viz_mode(self.viz_mode.prev());
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui.add(egui::Button::selectable(self.viz_background, "Show as Background").shortcut_text("B")).clicked() {
+                        self.viz_background = !self.viz_background;
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui.button("Browse All in Settings…").clicked() {
+                        ui.close();
+                        self.open_settings(SettingsTab::Visualizer);
+                    }
+                });
                 ui.separator();
-                let mut listening = self.listen.is_some();
-                if ui
-                    .add(egui::Checkbox::new(&mut listening, "Visualize System Audio"))
-                    .on_hover_text("Run the visualizers on what the computer is playing, e.g. Spotify (I)")
-                    .changed()
-                {
-                    ui.close();
-                    self.toggle_listen();
-                }
                 if ui.add(egui::Button::new("Enter Full Screen").shortcut_text("F")).clicked() {
                     ui.close();
                     let ctx = ui.ctx().clone();
                     self.set_fullscreen(&ctx, true);
                 }
-                let label = if self.show_playlist { "Hide Playlist" } else { "Show Playlist" };
+                let label = if self.show_playlist && !self.show_settings { "Hide Playlist" } else { "Show Playlist" };
                 if ui.add(egui::Button::new(label).shortcut_text(ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::P)))).clicked() {
                     ui.close();
-                    self.show_playlist = !self.show_playlist;
+                    self.toggle_playlist();
                 }
-                ui.checkbox(&mut self.follow_playing, "Follow playing track");
                 if ui.add(egui::Button::new("Reveal Playing Track").shortcut_text("L")).clicked() {
                     ui.close();
-                    self.show_playlist = true;
+                    self.reveal_playlist();
                     self.scroll_to_current = true;
                 }
-            });
-            ui.menu_button("Output", |ui| {
-                if self.devices.is_empty() {
-                    self.devices = crate::engine::output::device_names();
-                }
-                let current = self.engine.device_name().to_string();
-                if ui.radio(self.device_pref.is_none(), "System Default").clicked() {
-                    ui.close();
-                    self.switch_device(None);
-                    ui.close();
-                }
                 ui.separator();
-                for d in self.devices.clone() {
-                    if ui.radio(self.device_pref.as_deref() == Some(d.as_str()), &d).clicked() {
-                        ui.close();
-                        self.switch_device(Some(d));
-                        ui.close();
-                    }
-                }
-                if ui.button("Refresh Devices").clicked() {
+                if ui.add(egui::Button::new("Settings…").shortcut_text(ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::Comma)))).clicked() {
                     ui.close();
-                    self.devices = crate::engine::output::device_names();
-                }
-                ui.separator();
-                if let Some((rate, ch)) = self.engine.output_format() {
-                    ui.label(RichText::new(format!("{current}\n{rate} Hz · {ch} ch · f32 pipeline")).small().color(theme::TEXT_DIM));
+                    self.open_settings(self.settings_tab);
                 }
             });
             ui.menu_button("Help", |ui| {
@@ -913,6 +928,22 @@ impl App {
                 if ui.button("About Soundwave").clicked() {
                     ui.close();
                     self.show_about = true;
+                }
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let active = self.show_settings;
+                let fill = if active { theme::ACCENT2.gamma_multiply(0.32) } else { Color32::TRANSPARENT };
+                let text = if active { Color32::WHITE } else { theme::TEXT_DIM };
+                if ui
+                    .add(egui::Button::new(RichText::new("⚙ Settings").color(text)).fill(fill))
+                    .on_hover_text("Open Settings (⌘,)")
+                    .clicked()
+                {
+                    if self.show_settings {
+                        self.show_settings = false;
+                    } else {
+                        self.open_settings(self.settings_tab);
+                    }
                 }
             });
         });
@@ -1024,8 +1055,8 @@ impl App {
                 let ctx = ui.ctx().clone();
                 self.set_fullscreen(&ctx, true);
             }
-            if widgets::toggle_icon(ui, "☰", self.show_playlist, "Show/hide playlist (⌘P)").clicked() {
-                self.show_playlist = !self.show_playlist;
+            if widgets::toggle_icon(ui, "☰", self.show_playlist && !self.show_settings, "Show/hide playlist (⌘P)").clicked() {
+                self.toggle_playlist();
             }
         });
         ui.allocate_rect(egui::Rect::from_min_size(full.min, vec2(full.width(), h)), egui::Sense::hover());
@@ -1116,6 +1147,16 @@ impl App {
 
     /// The visualizer under the "now playing" header.
     fn viz_panel(&mut self, ui: &mut Ui) {
+        if self.viz_as_background() {
+            // It's already behind everything; leave the space open so it shows.
+            let rest = ui.available_rect_before_wrap();
+            let resp = ui.allocate_rect(rest, egui::Sense::click()).on_hover_text_at_pointer("Double-click for full screen");
+            if resp.double_clicked() {
+                let ctx = ui.ctx().clone();
+                self.set_fullscreen(&ctx, true);
+            }
+            return;
+        }
         ui.add_space(14.0);
         let viz_rect = ui.available_rect_before_wrap();
         if self.viz_mode != VizMode::Off && viz_rect.height() > 40.0 {
@@ -1222,7 +1263,9 @@ impl App {
                         ("S".into(), "Shuffle"),
                         ("R".into(), "Cycle repeat mode"),
                         ("V / Shift + V".into(), "Next / previous visualizer"),
+                        ("B".into(), "Visualizer as window background"),
                         ("F or F11".into(), "Full screen (Esc to leave)"),
+                        ("H".into(), "Hide / show artwork and titles in full screen"),
                         ("I".into(), "Visualize system audio (Spotify, browser…)"),
                         ("L".into(), "Reveal playing track"),
                         ("Enter".into(), "Play selected"),
@@ -1233,6 +1276,7 @@ impl App {
                         (format!("{cmd}⇧O"), "Add folder"),
                         (format!("{cmd}E"), "Equalizer"),
                         (format!("{cmd}P"), "Show / hide playlist"),
+                        (format!("{cmd},"), "Settings"),
                     ] {
                         ui.label(RichText::new(k).monospace().color(theme::ACCENT));
                         ui.label(d);
@@ -1392,27 +1436,43 @@ impl eframe::App for App {
             return;
         }
 
+        // With the visualizer as background, paint it first (under the panels) and let the
+        // panels show it through translucent fills.
+        let bg = self.viz_as_background();
+        if bg {
+            self.paint_viz_background(&ctx);
+        }
+        let fill = |c: Color32, alpha: u8| if bg { Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha) } else { c };
+
         egui::Panel::top("menu")
-            .frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin::symmetric(8, 4)))
+            .frame(egui::Frame::new().fill(fill(theme::BG, 150)).inner_margin(egui::Margin::symmetric(8, 4)))
             .show(ui, |ui| self.menu_bar(ui));
 
         egui::Panel::bottom("transport")
             .resizable(false)
-            .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(18, 6)))
+            .frame(egui::Frame::new().fill(fill(theme::PANEL, 200)).inner_margin(egui::Margin::symmetric(18, 6)))
             .show(ui, |ui| self.transport(ui));
 
-        if self.show_playlist {
+        // Settings gets the full width; the playlist comes back when it closes.
+        if self.show_playlist && !self.show_settings {
             egui::Panel::right("playlist")
                 .resizable(true)
                 .default_size(470.0)
                 .size_range(280.0..=900.0)
-                .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(12)))
+                .frame(egui::Frame::new().fill(fill(theme::PANEL, 215)).inner_margin(egui::Margin::same(12)))
                 .show(ui, |ui| self.playlist_panel(ui));
         }
 
+        let margin = if self.show_settings { 16 } else { 24 };
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin::same(24)))
-            .show(ui, |ui| self.now_playing(ui));
+            .frame(egui::Frame::new().fill(fill(theme::BG, 0)).inner_margin(egui::Margin::same(margin)))
+            .show(ui, |ui| {
+                if self.show_settings {
+                    self.settings_page(ui);
+                } else {
+                    self.now_playing(ui);
+                }
+            });
 
         self.eq_window(&ctx);
         self.info_windows(&ctx);
@@ -1422,6 +1482,40 @@ impl eframe::App for App {
         self.shortcuts(&ctx);
     }
 }
+
+impl App {
+    /// Shows the playlist, leaving Settings (which takes the playlist's space) if it's open.
+    pub(super) fn reveal_playlist(&mut self) {
+        self.show_playlist = true;
+        self.show_settings = false;
+    }
+
+    pub(super) fn viz_as_background(&self) -> bool {
+        self.viz_background && self.viz_mode != VizMode::Off
+    }
+
+    /// Draws the visualizer over the whole window, dimmed so the UI on top stays legible.
+    fn paint_viz_background(&mut self, ctx: &egui::Context) {
+        let rect = ctx.content_rect();
+        let painter = ctx.layer_painter(egui::LayerId::background());
+        painter.rect_filled(rect, 0.0, theme::BG);
+        let inner = rect.shrink2(vec2(rect.width() * 0.03, rect.height() * 0.08));
+        let viz_rect = if self.viz_mode.is_backdrop() { rect } else { inner };
+        self.viz.draw(self.viz_mode, &painter, viz_rect);
+        painter.rect_filled(rect, 0.0, Color32::from_black_alpha((self.viz_bg_dim.clamp(0.0, MAX_BG_DIM) * 255.0) as u8));
+    }
+
+    pub(super) fn toggle_playlist(&mut self) {
+        if self.show_playlist && !self.show_settings {
+            self.show_playlist = false;
+        } else {
+            self.reveal_playlist();
+        }
+    }
+}
+
+/// Upper limit for background dimming: past this the visualizer would all but vanish.
+pub(super) const MAX_BG_DIM: f32 = 0.9;
 
 pub(super) fn badge(ui: &mut Ui, text: &str) -> egui::Response {
     egui::Frame::new()
@@ -1433,7 +1527,7 @@ pub(super) fn badge(ui: &mut Ui, text: &str) -> egui::Response {
         .response
 }
 
-fn eq_slider(ui: &mut Ui, v: &mut f32, range: std::ops::RangeInclusive<f32>, label: &str) {
+pub(super) fn eq_slider(ui: &mut Ui, v: &mut f32, range: std::ops::RangeInclusive<f32>, label: &str) {
     ui.vertical(|ui| {
         ui.set_width(34.0);
         // For vertical sliders egui uses `slider_width` as the track length.

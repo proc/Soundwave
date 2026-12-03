@@ -110,8 +110,9 @@ impl App {
         };
         let beat = self.viz.beat();
 
-        // 1. Backdrop.
-        match &backdrop {
+        // 1. Backdrop (not the blurred artwork when track info is hidden).
+        let hide_info = self.fs_hide_info;
+        match backdrop.as_ref().filter(|_| !hide_info) {
             Some(tex) => {
                 let side = rect.width().max(rect.height()) * (1.1 + beat * 0.015);
                 painter.image(tex.id(), Rect::from_center_size(rect.center(), vec2(side, side)), UV, Color32::from_gray(100));
@@ -134,6 +135,13 @@ impl App {
         let big = (rect.height() * 0.045).clamp(22.0, 52.0);
 
         match mode {
+            // Visualizer only: it gets the whole screen above the controls.
+            _ if hide_info => {
+                if mode != VizMode::Off {
+                    let viz_rect = if mode.is_backdrop() { rect } else { info };
+                    self.viz.draw(mode, &painter, viz_rect);
+                }
+            }
             VizMode::Halo => {
                 let viz_rect = Rect::from_min_max(info.min, pos2(info.right(), info.bottom() - big * 3.2));
                 self.viz.draw(mode, &painter, viz_rect);
@@ -180,7 +188,7 @@ impl App {
             let age = (now - t).as_secs_f32();
             if age < FLASH {
                 let a = ((FLASH - age) / 0.4).min(1.0);
-                let label = format!("{}   ·   V / Shift+V to change   ·   Esc to exit", mode.label());
+                let label = format!("{}   ·   V / Shift+V to change   ·   H to hide info   ·   Esc to exit", mode.label());
                 let galley = painter.layout_no_wrap(label, FontId::proportional(15.0), Color32::WHITE.gamma_multiply(a));
                 let pill = Rect::from_center_size(pos2(rect.center().x, rect.top() + 36.0), galley.size() + vec2(28.0, 14.0));
                 painter.rect_filled(pill, CornerRadius::same(255), Color32::from_black_alpha((150.0 * a) as u8));
@@ -226,6 +234,11 @@ impl App {
             ui.label(RichText::new(self.viz_mode.label()).size(14.0).color(theme::TEXT));
             if widgets::toggle_icon(ui, "▶", false, "Next visualizer (V)").clicked() {
                 self.set_viz_mode(self.viz_mode.next());
+            }
+            ui.add_space(10.0);
+            let tip = if self.fs_hide_info { "Show artwork and titles (H)" } else { "Hide artwork and titles (H)" };
+            if widgets::toggle_icon(ui, "ℹ", !self.fs_hide_info, tip).clicked() {
+                self.fs_hide_info = !self.fs_hide_info;
             }
         });
         ui.scope_builder(UiBuilder::new().max_rect(cell(1.0)).layout(Layout::left_to_right(Align::Center)), |ui| {

@@ -23,6 +23,12 @@ pub struct Saved {
     pub device: Option<String>,
     pub follow_playing: bool,
     pub show_playlist: bool,
+    /// Draw the visualizer behind the whole window instead of in its own band.
+    pub viz_background: bool,
+    /// How much the background visualizer is darkened, 0 (not at all) to 0.9.
+    pub viz_bg_dim: f32,
+    /// Full screen shows only the visualizer: no artwork or song titles.
+    pub fs_hide_info: bool,
 }
 
 impl Default for Saved {
@@ -40,6 +46,9 @@ impl Default for Saved {
             device: None,
             follow_playing: true,
             show_playlist: true,
+            viz_background: false,
+            viz_bg_dim: 0.43,
+            fs_hide_info: false,
         }
     }
 }

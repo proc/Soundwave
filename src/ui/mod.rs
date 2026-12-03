@@ -5,6 +5,7 @@ mod file_types;
 mod fullscreen;
 mod library;
 mod listen;
+mod settings;
 pub mod theme;
 pub mod visualizer;
 mod widgets;

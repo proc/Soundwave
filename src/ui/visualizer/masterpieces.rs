@@ -26,6 +26,19 @@ const FERRO_DROPS: usize = 48;
 const LASER_GLINTS: usize = 55;
 const WEB_NODES: usize = 84;
 const MAX_WEB_PULSES: usize = 48;
+const MAX_CAT_BURSTS: usize = 90;
+
+struct CatBurst {
+    pos: Vec2,
+    vel: Vec2,
+    rot: f32,
+    spin: f32,
+    life: f32,
+    max_life: f32,
+    size: f32,
+    hue: f32,
+    is_paw: bool,
+}
 
 struct Plankton {
     pos: Vec2,
@@ -93,6 +106,16 @@ pub(super) struct Masterpieces {
     web_nodes: Vec<WebNode>,
     web_pulses: Vec<WebPulse>,
     nova_waves: Vec<(f32, Color32)>,
+
+    // Cosmic Cat
+    cat_vortex: f32,
+    cat_bob: f32,
+    cat_bob_vel: f32,
+    cat_tilt: f32,
+    cat_laser: f32,
+    cat_ear_l: f32,
+    cat_ear_r: f32,
+    cat_bursts: Vec<CatBurst>,
 }
 
 impl Masterpieces {
@@ -125,15 +148,26 @@ impl Masterpieces {
             web_nodes: Vec::with_capacity(WEB_NODES),
             web_pulses: Vec::with_capacity(MAX_WEB_PULSES),
             nova_waves: Vec::with_capacity(8),
+
+            cat_vortex: 0.0,
+            cat_bob: 0.0,
+            cat_bob_vel: 0.0,
+            cat_tilt: 0.0,
+            cat_laser: 0.0,
+            cat_ear_l: 0.0,
+            cat_ear_r: 0.0,
+            cat_bursts: Vec::with_capacity(MAX_CAT_BURSTS),
         }
     }
 
     pub(super) fn is_idle(&self) -> bool {
         self.web_pulses.is_empty()
             && self.nova_waves.is_empty()
+            && self.cat_bursts.is_empty()
             && self.laser_strobe < 0.01
             && self.chrono_pulse < 0.01
             && self.jelly_pulse.abs() < 0.01
+            && self.cat_laser < 0.01
     }
 }
 
@@ -347,6 +381,61 @@ impl Visualizer {
             wp.t += wp.speed * dt;
         }
         self.masterpieces.web_pulses.retain(|wp| wp.t < 1.0);
+
+        // 7. Cosmic Cat: vortex spin, head-bob spring, laser eyes & paw/star bursts.
+        self.masterpieces.cat_vortex += dt * (0.45 + self.level * 2.4 + self.beat * 1.8);
+        if kicked {
+            self.masterpieces.cat_bob_vel += 5.8;
+            self.masterpieces.cat_laser = 1.0;
+            self.masterpieces.cat_tilt = if self.rand() < 0.5 { 0.16 } else { -0.16 };
+            // Explode glowing paw prints & stars outward!
+            for i in 0..8 {
+                if self.masterpieces.cat_bursts.len() >= MAX_CAT_BURSTS {
+                    break;
+                }
+                let ang = self.rand() * TAU;
+                let spd = 0.45 + self.rand() * 0.75;
+                let ml = 0.9 + self.rand() * 0.9;
+                let spin = (self.rand() - 0.5) * 6.0;
+                let size = 0.65 + self.rand() * 0.85;
+                let rot = self.rand() * TAU;
+                let hue = self.rand();
+                self.masterpieces.cat_bursts.push(CatBurst {
+                    pos: vec2(ang.cos(), ang.sin()) * 0.16,
+                    vel: vec2(ang.cos(), ang.sin()) * spd,
+                    rot,
+                    spin,
+                    life: ml,
+                    max_life: ml,
+                    size,
+                    hue,
+                    is_paw: i % 2 == 0,
+                });
+            }
+        } else {
+            self.masterpieces.cat_laser = (self.masterpieces.cat_laser - dt * 2.2).max(0.0);
+        }
+        let cat_spring = -42.0 * self.masterpieces.cat_bob - 6.5 * self.masterpieces.cat_bob_vel;
+        self.masterpieces.cat_bob_vel += cat_spring * dt;
+        self.masterpieces.cat_bob = (self.masterpieces.cat_bob + self.masterpieces.cat_bob_vel * dt).clamp(-0.5, 1.0);
+        self.masterpieces.cat_tilt *= (1.0 - dt * 5.0).max(0.0);
+        // Ear twitches on treble hits.
+        if highs > 0.38 {
+            if self.rand() < 0.25 {
+                self.masterpieces.cat_ear_l = 1.0;
+            }
+            if self.rand() < 0.25 {
+                self.masterpieces.cat_ear_r = 1.0;
+            }
+        }
+        self.masterpieces.cat_ear_l = (self.masterpieces.cat_ear_l - dt * 6.0).max(0.0);
+        self.masterpieces.cat_ear_r = (self.masterpieces.cat_ear_r - dt * 6.0).max(0.0);
+        for cb in &mut self.masterpieces.cat_bursts {
+            cb.pos += cb.vel * dt * (1.0 + self.beat * 1.4);
+            cb.rot += cb.spin * dt;
+            cb.life -= dt;
+        }
+        self.masterpieces.cat_bursts.retain(|cb| cb.life > 0.0 && cb.pos.length() < 1.8);
     }
 
     // =========================================================================
@@ -1027,4 +1116,316 @@ impl Visualizer {
         }
         p.circle_filled(c, m * 0.016 * (1.0 + self.beat * 0.4), Color32::WHITE);
     }
+
+    // =========================================================================
+    // 7. COSMIC CAT — Insane Laser-Eyed Spotted White Cat Rave God
+    // =========================================================================
+    pub(super) fn draw_cosmic_cat(&self, p: &Painter, rect: Rect) {
+        let c = rect.center();
+        let (w, h) = (rect.width(), rect.height());
+        let m = w.min(h);
+        let diag = (w * w + h * h).sqrt();
+        let t = self.time;
+        let bass = self.bands[..10].iter().sum::<f32>() / 10.0;
+        let mids = self.bands[16..42].iter().sum::<f32>() / 26.0;
+        let beat = self.beat;
+
+        // 1. Hypnotic spinning psychedelic rainbow vortex backdrop!
+        const RAYS: usize = 24;
+        let mut vortex = Mesh::default();
+        for i in 0..RAYS {
+            let a0 = i as f32 / RAYS as f32 * TAU + self.masterpieces.cat_vortex;
+            let a1 = (i as f32 + 0.55) / RAYS as f32 * TAU + self.masterpieces.cat_vortex;
+            let bi = (i * (BANDS / RAYS)).min(BANDS - 1);
+            let e = self.bands[bi];
+            let col = spectrum_rainbow((i as f32 / RAYS as f32 + t * 0.12).rem_euclid(1.0));
+            let inner_a = (0.12 + e * 0.22 + beat * 0.14).clamp(0.0, 0.55);
+            let outer_a = (0.04 + e * 0.14).clamp(0.0, 0.35);
+            let p1 = c + vec2(a0.cos(), a0.sin()) * diag;
+            let p2 = c + vec2(a1.cos(), a1.sin()) * diag;
+            let idx = vortex.vertices.len() as u32;
+            vortex.colored_vertex(c, col.gamma_multiply(inner_a));
+            vortex.colored_vertex(p1, col.gamma_multiply(outer_a));
+            vortex.colored_vertex(p2, col.gamma_multiply(outer_a));
+            vortex.add_triangle(idx, idx + 1, idx + 2);
+        }
+        p.add(Shape::mesh(vortex));
+
+        // 2. Booming circular rainbow spectrum crown behind the cat!
+        let crown_r = m * 0.27 * (1.0 + beat * 0.08);
+        let mut crown = Mesh::default();
+        let step = TAU / BANDS as f32;
+        for b in 0..BANDS {
+            let e = self.bands[b];
+            let a = b as f32 * step - FRAC_PI_2 - self.masterpieces.cat_vortex * 0.35;
+            let half_a = step * 0.36;
+            let r1 = crown_r;
+            let r2 = crown_r + m * (0.03 + e * 0.24 + beat * 0.04);
+            let col = spectrum_rainbow((b as f32 / BANDS as f32 + t * 0.18).rem_euclid(1.0));
+            let at = |ang: f32, r: f32| c + vec2(ang.cos(), ang.sin()) * r;
+            quad(
+                &mut crown,
+                [at(a - half_a, r1), at(a + half_a, r1), at(a + half_a * 1.4, r2), at(a - half_a * 1.4, r2)],
+                [col.gamma_multiply(0.35), col.gamma_multiply(0.35), col, col],
+            );
+        }
+        p.add(Shape::mesh(crown));
+
+        // 3. Flying neon paw prints & 4-point stars exploding on kicks!
+        let half_max = w.max(h) * 0.5;
+        for cb in &self.masterpieces.cat_bursts {
+            let f = (cb.life / cb.max_life).clamp(0.0, 1.0);
+            let pos = c + cb.pos * half_max;
+            let col = spectrum_rainbow(cb.hue).gamma_multiply(f.sqrt());
+            let sz = m * 0.022 * cb.size * (0.6 + (1.0 - f) * 0.7);
+            if cb.is_paw {
+                // Cute glowing neon paw print (main pad + 3 toes).
+                let (sr, cr) = cb.rot.sin_cos();
+                let xform = |v: Vec2| pos + vec2(v.x * cr - v.y * sr, v.x * sr + v.y * cr) * sz;
+                p.circle_filled(xform(vec2(0.0, 0.25)), sz * 0.55, col);
+                for toe in [vec2(-0.62, -0.42), vec2(0.0, -0.68), vec2(0.62, -0.42)] {
+                    p.circle_filled(xform(toe), sz * 0.28, theme::lerp(col, Color32::WHITE, 0.35));
+                }
+            } else {
+                // 4-point cosmic sparkle star.
+                let mut pts = Vec::with_capacity(8);
+                for k in 0..8 {
+                    let a = cb.rot + k as f32 * FRAC_PI_4;
+                    let r = if k % 2 == 0 { sz * 1.3 } else { sz * 0.35 };
+                    pts.push(pos + vec2(a.cos(), a.sin()) * r);
+                }
+                p.add(Shape::closed_line(pts, Stroke::new(1.8, theme::lerp(col, Color32::WHITE, 0.5))));
+            }
+        }
+
+        // 4. THE WHITE CAT WITH BLACK SPOTS!
+        let s = m * 0.36 * (1.0 + beat * 0.055);
+        let bob_y = -self.masterpieces.cat_bob * m * 0.055 + (t * 4.2).sin() * m * 0.012;
+        let tilt = self.masterpieces.cat_tilt + (t * 2.1).sin() * (0.04 + bass * 0.06);
+        let cat_c = pos2(c.x, c.y + m * 0.04 + bob_y);
+
+        let white = Color32::from_rgb(248, 249, 255);
+        let cream_shade = Color32::from_rgb(218, 224, 242);
+        let spot_black = Color32::from_rgb(18, 19, 28);
+        let pink = Color32::from_rgb(255, 132, 188);
+        let aura_col = spectrum_rainbow((t * 0.28).rem_euclid(1.0));
+
+        // Helper: transform point in head-local space (rotated by head tilt).
+        let (ts, tc) = tilt.sin_cos();
+        let head_c = pos2(cat_c.x, cat_c.y - s * 0.18);
+        let hpt = |x: f32, y: f32| head_c + vec2(x * tc - y * ts, x * ts + y * tc) * s;
+
+        // 4a. Swishing white tail with black spots & black tip curving up behind the right side!
+        const TAIL_N: usize = 16;
+        let mut tail_pts = Vec::with_capacity(TAIL_N);
+        for i in 0..TAIL_N {
+            let u = i as f32 / (TAIL_N - 1) as f32;
+            let sway = (t * 4.8 - u * 3.4).sin() * (0.14 + bass * 0.16) * u;
+            let tx = cat_c.x + s * (0.42 + u * 0.56 + sway);
+            let ty = cat_c.y + s * (0.58 - u * 0.92 + (u * PI).sin() * 0.12);
+            tail_pts.push(pos2(tx, ty));
+        }
+        p.add(Shape::line(tail_pts.clone(), Stroke::new(s * 0.22, aura_col.gamma_multiply(0.32 + beat * 0.28))));
+        p.add(Shape::line(tail_pts.clone(), Stroke::new(s * 0.16, white)));
+        // Black spots along the tail + black tip!
+        for &idx in &[4usize, 9, 13, 14, 15] {
+            p.circle_filled(tail_pts[idx], s * (if idx >= 13 { 0.085 } else { 0.072 }), spot_black);
+        }
+
+        // 4b. Plump white body with neon aura & black cow-cat spots.
+        let body_c = pos2(cat_c.x, cat_c.y + s * 0.48);
+        draw_ellipse(p, body_c, s * 0.58, s * 0.50, 0.0, aura_col.gamma_multiply(0.32 + beat * 0.28));
+        draw_ellipse(p, body_c, s * 0.52, s * 0.45, 0.0, white);
+        // Subtle belly shading.
+        draw_ellipse(p, pos2(body_c.x, body_c.y + s * 0.12), s * 0.38, s * 0.28, 0.0, cream_shade.gamma_multiply(0.45));
+        // Big organic black spots on the body!
+        draw_ellipse(p, pos2(body_c.x - s * 0.28, body_c.y + s * 0.04), s * 0.20, s * 0.17, -0.4, spot_black);
+        draw_ellipse(p, pos2(body_c.x + s * 0.27, body_c.y + s * 0.14), s * 0.18, s * 0.14, 0.5, spot_black);
+        draw_ellipse(p, pos2(body_c.x + s * 0.16, body_c.y - s * 0.12), s * 0.12, s * 0.10, -0.2, spot_black);
+
+        // 4c. Glowing neon aura behind the head + ears.
+        draw_ellipse(p, head_c, s * 0.68, s * 0.58, tilt, aura_col.gamma_multiply(0.35 + beat * 0.35));
+
+        // 4d. Pointed animated cat ears (twitching on treble!).
+        let ear_l_tw = self.masterpieces.cat_ear_l * 0.16;
+        let ear_r_tw = self.masterpieces.cat_ear_r * 0.16;
+        let left_ear_outer = [hpt(-0.52, -0.24), hpt(-0.58 - ear_l_tw, -0.94 + ear_l_tw * 0.5), hpt(-0.08, -0.48)];
+        let left_ear_inner = [hpt(-0.46, -0.32), hpt(-0.50 - ear_l_tw * 0.8, -0.78 + ear_l_tw * 0.4), hpt(-0.18, -0.46)];
+        let right_ear_outer = [hpt(0.52, -0.24), hpt(0.58 + ear_r_tw, -0.94 + ear_r_tw * 0.5), hpt(0.08, -0.48)];
+        let right_ear_inner = [hpt(0.46, -0.32), hpt(0.50 + ear_r_tw * 0.8, -0.78 + ear_r_tw * 0.4), hpt(0.18, -0.46)];
+        // Left ear is covered in a big cow-cat black patch; right ear is crisp white!
+        fill_tri(p, left_ear_outer, spot_black);
+        fill_tri(p, left_ear_inner, pink);
+        fill_tri(p, right_ear_outer, white);
+        fill_tri(p, right_ear_inner, pink);
+        p.add(Shape::closed_line(left_ear_outer.to_vec(), Stroke::new(2.0, aura_col.gamma_multiply(0.75))));
+        p.add(Shape::closed_line(right_ear_outer.to_vec(), Stroke::new(2.0, aura_col.gamma_multiply(0.75))));
+
+        // 4e. White cat head with unmistakable black cow-cat spots!
+        draw_ellipse(p, head_c, s * 0.60, s * 0.50, tilt, white);
+        // Classic big black spot over the left forehead / ear base.
+        draw_ellipse(p, hpt(-0.28, -0.27), s * 0.25, s * 0.20, tilt - 0.35, spot_black);
+        draw_ellipse(p, hpt(-0.41, -0.14), s * 0.14, s * 0.13, tilt + 0.2, spot_black);
+        // Black spot on the right cheek / temple!
+        draw_ellipse(p, hpt(0.39, 0.04), s * 0.17, s * 0.15, tilt + 0.4, spot_black);
+        // Cute small black spot near the lower-left chin!
+        draw_ellipse(p, hpt(-0.34, 0.26), s * 0.11, s * 0.09, tilt - 0.2, spot_black);
+        // Neon rim around head.
+        stroke_ellipse(p, head_c, s * 0.60, s * 0.50, tilt, Stroke::new(2.2 + beat * 1.5, aura_col.gamma_multiply(0.85)));
+
+        // 4f. Bouncing white paws with black spots & pink toe beans tapping to the beat!
+        let paw_l_y = (t * 7.5).sin().max(0.0) * s * (0.10 + bass * 0.18);
+        let paw_r_y = (t * 7.5 + PI).sin().max(0.0) * s * (0.10 + bass * 0.18);
+        let paw_l = pos2(cat_c.x - s * 0.36, cat_c.y + s * 0.72 - paw_l_y);
+        let paw_r = pos2(cat_c.x + s * 0.36, cat_c.y + s * 0.72 - paw_r_y);
+        for (idx, paw) in [paw_l, paw_r].into_iter().enumerate() {
+            draw_ellipse(p, paw, s * 0.19, s * 0.15, 0.0, white);
+            if idx == 0 {
+                draw_ellipse(p, paw + vec2(-s * 0.07, -s * 0.04), s * 0.07, s * 0.06, 0.2, spot_black);
+            } else {
+                draw_ellipse(p, paw + vec2(s * 0.06, -s * 0.05), s * 0.06, s * 0.05, -0.3, spot_black);
+            }
+            stroke_ellipse(p, paw, s * 0.19, s * 0.15, 0.0, Stroke::new(1.6, aura_col.gamma_multiply(0.75)));
+            // Cute pink paw beans!
+            p.circle_filled(paw + vec2(0.0, s * 0.03), s * 0.045, pink);
+            for dx in [-0.07, 0.0, 0.07] {
+                p.circle_filled(paw + vec2(s * dx, -s * 0.04), s * 0.024, pink);
+            }
+        }
+
+        // 4g. Cute pink nose + expressive singing mouth reacting to mids/vocals!
+        let nose = [hpt(-0.075, 0.06), hpt(0.075, 0.06), hpt(0.0, 0.145)];
+        fill_tri(p, nose, pink);
+        let mouth_open = (mids * 1.4 + beat * 0.6).clamp(0.0, 1.0);
+        if mouth_open > 0.32 {
+            // Hyped singing cat mouth (:D / :O) with pink tongue!
+            let mc = hpt(0.0, 0.25);
+            draw_ellipse(p, mc, s * (0.11 + mouth_open * 0.07), s * (0.07 + mouth_open * 0.09), tilt, Color32::from_rgb(42, 12, 30));
+            draw_ellipse(p, hpt(0.0, 0.29 + mouth_open * 0.03), s * 0.075, s * 0.045, tilt, pink);
+        } else {
+            // Classic cute :3 cat smile!
+            let m_pts_l = [hpt(0.0, 0.145), hpt(-0.04, 0.22), hpt(-0.11, 0.23), hpt(-0.16, 0.19)];
+            let m_pts_r = [hpt(0.0, 0.145), hpt(0.04, 0.22), hpt(0.11, 0.23), hpt(0.16, 0.19)];
+            p.add(Shape::line(m_pts_l.to_vec(), Stroke::new(2.2, spot_black)));
+            p.add(Shape::line(m_pts_r.to_vec(), Stroke::new(2.2, spot_black)));
+        }
+
+        // 4h. Live waveform-vibrating whiskers!
+        let wave: Vec<f32> = self.recent(48).collect();
+        for side in [-1.0f32, 1.0f32] {
+            for wi in 0..3 {
+                let wf = wi as f32 - 1.0;
+                let base_y = 0.08 + wf * 0.09;
+                let mut wpts = Vec::with_capacity(8);
+                for k in 0..8 {
+                    let u = k as f32 / 7.0;
+                    let sample = wave[(wi * 12 + k) % wave.len()].clamp(-1.0, 1.0);
+                    let wx = side * (0.36 + u * 0.46);
+                    let wy = base_y + u * wf * 0.10 + sample * 0.08 * u;
+                    wpts.push(hpt(wx, wy));
+                }
+                p.add(Shape::line(wpts.clone(), Stroke::new(3.5, aura_col.gamma_multiply(0.28))));
+                p.add(Shape::line(wpts, Stroke::new(1.5, Color32::WHITE.gamma_multiply(0.92))));
+            }
+        }
+
+        // 4i. Glowing electric cat eyes + INSANE TWIN LASER EYE BEAMS!
+        let eye_l = hpt(-0.22, -0.05);
+        let eye_r = hpt(0.22, -0.05);
+        let laser_power = (self.masterpieces.cat_laser * 0.85 + bass * 0.55 + beat * 0.45).clamp(0.0, 1.3);
+        let eye_glow = if laser_power > 0.45 {
+            spectrum_rainbow((t * 0.7).rem_euclid(1.0))
+        } else {
+            theme::ACCENT
+        };
+
+        for eye in [eye_l, eye_r] {
+            // Eye socket halo.
+            p.circle_filled(eye, s * (0.14 + beat * 0.04), eye_glow.gamma_multiply(0.35 + beat * 0.3));
+            // Glowing iris.
+            draw_ellipse(p, eye, s * 0.115, s * 0.105, tilt, theme::lerp(eye_glow, Color32::WHITE, 0.35));
+            // Sharp feline vertical slit pupil (dilates wider on kicks!).
+            let pupil_w = s * (0.028 + beat * 0.045);
+            draw_ellipse(p, eye, pupil_w, s * 0.085, tilt, Color32::from_rgb(10, 10, 16));
+            // Specular anime eye sparkle!
+            p.circle_filled(eye + vec2(-s * 0.035, -s * 0.035), s * 0.028, Color32::WHITE);
+        }
+
+        // BLAST TWIN VOLUMETRIC RAINBOW LASER BEAMS FROM BOTH EYES!
+        if laser_power > 0.25 {
+            let intensity = ((laser_power - 0.25) / 0.85).clamp(0.0, 1.0);
+            let sweep = (t * 4.6).sin() * 0.42;
+            let mut laser_mesh = Mesh::default();
+            for (ei, eye) in [eye_l, eye_r].into_iter().enumerate() {
+                let side = if ei == 0 { -1.0f32 } else { 1.0f32 };
+                // Beams angle dynamically down-outward and sweep wildly across the screen!
+                let ang = FRAC_PI_2 - side * (0.48 + sweep * side * 0.7) + (t * 9.0 + ei as f32).sin() * 0.06;
+                let dir = vec2(ang.cos(), ang.sin());
+                let perp = vec2(-dir.y, dir.x);
+                let end = eye + dir * diag;
+                let spread = s * (0.18 + intensity * 0.22);
+                let col = spectrum_rainbow((t * 0.9 + ei as f32 * 0.35).rem_euclid(1.0));
+
+                // Wide translucent volumetric laser cone.
+                let idx = laser_mesh.vertices.len() as u32;
+                laser_mesh.colored_vertex(eye, col.gamma_multiply(0.55 * intensity));
+                laser_mesh.colored_vertex(end - perp * spread, Color32::TRANSPARENT);
+                laser_mesh.colored_vertex(end + perp * spread, Color32::TRANSPARENT);
+                laser_mesh.add_triangle(idx, idx + 1, idx + 2);
+
+                // Blinding layered neon laser beam!
+                p.line_segment([eye, end], Stroke::new(s * 0.14 * intensity, col.gamma_multiply(0.28 * intensity)));
+                p.line_segment([eye, end], Stroke::new(s * 0.055 * intensity, theme::lerp(col, Color32::WHITE, 0.5).gamma_multiply(0.85 * intensity)));
+                p.line_segment([eye, end], Stroke::new(s * 0.022 * intensity, Color32::WHITE.gamma_multiply(intensity)));
+
+                // Starburst flare right on the eye!
+                for k in 0..4 {
+                    let fa = t * 5.0 + k as f32 * FRAC_PI_4;
+                    let fv = vec2(fa.cos(), fa.sin()) * s * (0.22 * intensity);
+                    p.line_segment([eye - fv, eye + fv], Stroke::new(2.2, Color32::WHITE.gamma_multiply(0.85 * intensity)));
+                }
+            }
+            p.add(Shape::mesh(laser_mesh));
+        }
+    }
+}
+
+fn draw_ellipse(p: &Painter, center: Pos2, rx: f32, ry: f32, rot: f32, color: Color32) {
+    const N: usize = 28;
+    let (s, c) = rot.sin_cos();
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(center, color);
+    for i in 0..=N {
+        let a = i as f32 / N as f32 * TAU;
+        let lx = a.cos() * rx;
+        let ly = a.sin() * ry;
+        mesh.colored_vertex(center + vec2(lx * c - ly * s, lx * s + ly * c), color);
+    }
+    for i in 1..=N as u32 {
+        mesh.add_triangle(0, i, i + 1);
+    }
+    p.add(Shape::mesh(mesh));
+}
+
+fn stroke_ellipse(p: &Painter, center: Pos2, rx: f32, ry: f32, rot: f32, stroke: Stroke) {
+    const N: usize = 32;
+    let (s, c) = rot.sin_cos();
+    let pts: Vec<Pos2> = (0..N)
+        .map(|i| {
+            let a = i as f32 / N as f32 * TAU;
+            let lx = a.cos() * rx;
+            let ly = a.sin() * ry;
+            center + vec2(lx * c - ly * s, lx * s + ly * c)
+        })
+        .collect();
+    p.add(Shape::closed_line(pts, stroke));
+}
+
+fn fill_tri(p: &Painter, pts: [Pos2; 3], color: Color32) {
+    let mut mesh = Mesh::default();
+    for pt in pts {
+        mesh.colored_vertex(pt, color);
+    }
+    mesh.add_triangle(0, 1, 2);
+    p.add(Shape::mesh(mesh));
 }
