@@ -1,6 +1,7 @@
 //! The egui user interface.
 
 pub mod app;
+mod file_types;
 mod library;
 pub mod theme;
 pub mod visualizer;

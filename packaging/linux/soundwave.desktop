@@ -8,5 +8,5 @@ Icon=soundwave
 Terminal=false
 Categories=AudioVideo;Audio;Player;
 Keywords=music;audio;player;mp3;flac;
-MimeType=audio/mpeg;audio/mp4;audio/x-m4a;audio/aac;audio/flac;audio/x-flac;audio/wav;audio/x-wav;audio/ogg;audio/vorbis;audio/x-vorbis+ogg;audio/aiff;audio/x-aiff;audio/x-caf;audio/x-matroska;audio/webm;video/mp4;
+MimeType=audio/mpeg;audio/mp3;audio/mp4;audio/x-m4a;audio/x-m4b;audio/aac;audio/x-aac;audio/flac;audio/x-flac;audio/x-wav;audio/wav;audio/vnd.wave;audio/x-aiff;audio/aiff;audio/ogg;audio/x-vorbis+ogg;audio/vorbis;audio/x-caf;audio/x-matroska;audio/webm;video/mp4;video/x-m4v;video/quicktime;video/x-matroska;video/webm;
 StartupWMClass=soundwave

@@ -17,6 +17,7 @@
 - Shuffle, repeat all/one, and drag-and-drop of files *and folders* (folders are scanned recursively in natural order).
 - Output device selection, click-free pause and volume fades, and a perceptual volume curve.
 - Your **session is restored** on launch: playlist, position, volume, EQ and settings.
+- **File associations:** **File → File Types…** shows which app opens each audio format, and makes Soundwave the default for the ones you pick.
 
 ## Build & run
 
@@ -105,6 +106,14 @@ In CI, set the secrets listed at the top of the workflow file. Set `BUNDLE_ID` t
 
 The macOS app registers as an *alternate* handler for audio files. It appears in Finder's **Open With** menu but never takes over as the default player, and files opened that way (or dropped on the Dock icon) start playing immediately.
 
+## File associations
+
+**File → File Types…** lists every format Soundwave can open and the app that currently opens it. Tick the ones you want and press **Make Soundwave the Default**. Audio formats are ticked by default. Video containers (MP4, MOV, MKV…) are not, since Soundwave plays only their audio.
+
+- **macOS:** the change takes effect immediately. It only works when Soundwave runs from the Applications folder (or another normal folder). macOS ignores apps opened straight from the DMG or from a quarantined download, and the window tells you to move the app.
+- **Windows:** apps can't make themselves the default on Windows 8 and later. Soundwave registers itself as a handler for your user account (no admin rights needed), then opens Settings → Default apps, where you confirm the choice.
+- **Linux:** uses `xdg-mime` (from `xdg-utils`). If you run Soundwave from the tarball, it first installs a `.desktop` entry and icon in `~/.local/share`.
+
 ## Icon
 
 `soundwave-logo.svg` is the source artwork. `assets/icon.svg` is that logo cropped to the icon square with transparent corners, and `assets/icon.png` (512×512) is rendered from it and embedded in the binary as the window, Dock and taskbar icon (it is also shown in Help → About). After changing the logo, regenerate the PNG:
@@ -118,6 +127,7 @@ rsvg-convert -w 512 -h 512 assets/icon.svg -o assets/icon.png
 ```bash
 cargo test                                         # unit tests (DSP, playlist logic, sorting)
 cargo run --release --example decode_check -- *.mp3 *.m4a   # decode files headlessly
+cargo run --release --example assoc_check                   # which app opens each file type
 ```
 
 `decode_check` runs files through the full pipeline (decode → channel map → resample to 48 kHz → EQ) with no audio device, and prints codec, duration, peak level and tags. It is handy for checking format support.

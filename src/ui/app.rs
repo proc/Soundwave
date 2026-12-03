@@ -71,6 +71,7 @@ pub struct App {
     pub(super) show_eq: bool,
     show_shortcuts: bool,
     show_about: bool,
+    file_types: super::file_types::FileTypesWindow,
     logo: Option<TextureHandle>,
 
     cover: Option<Cover>,
@@ -165,6 +166,7 @@ impl App {
             show_eq: false,
             show_shortcuts: false,
             show_about: false,
+            file_types: Default::default(),
             logo: None,
             cover: None,
             cover_tx,
@@ -739,6 +741,11 @@ impl App {
                     self.clear_playlist();
                 }
                 ui.separator();
+                if ui.button("File Types…").clicked() {
+                    ui.close();
+                    self.file_types.open = true;
+                }
+                ui.separator();
                 if ui.button("Quit").clicked() {
                     ui.close();
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1147,6 +1154,7 @@ impl App {
                         (format!("{cmd}O"), "Add files"),
                         (format!("{cmd}⇧O"), "Add folder"),
                         (format!("{cmd}E"), "Equalizer"),
+                        (format!("{cmd}P"), "Show / hide playlist"),
                     ] {
                         ui.label(RichText::new(k).monospace().color(theme::ACCENT));
                         ui.label(d);
@@ -1299,6 +1307,7 @@ impl eframe::App for App {
 
         self.eq_window(&ctx);
         self.info_windows(&ctx);
+        self.file_types.show(&ctx);
         self.toasts(&ctx);
         // Last, so a text field that took focus this frame owns the keystrokes.
         self.shortcuts(&ctx);

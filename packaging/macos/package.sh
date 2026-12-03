@@ -85,10 +85,11 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>CFBundleDocumentTypes</key>
   <array>
-$(doc_type "Audio" public.audio public.mp3 public.mpeg-4-audio com.apple.m4a-audio public.aac-audio \
-    com.microsoft.waveform-audio public.aiff-audio public.aifc-audio org.xiph.flac org.xiph.ogg-audio \
-    com.apple.coreaudio-format)
-$(doc_type "Video" public.mpeg-4 com.apple.quicktime-movie org.matroska.mkv org.webmproject.webm)
+$(doc_type "Audio" public.audio public.mp3 public.mpeg-4-audio com.apple.m4a-audio \
+    com.apple.protected-mpeg-4-audio-b public.aac-audio com.microsoft.waveform-audio public.aiff-audio \
+    public.aifc-audio org.xiph.flac org.xiph.ogg-audio com.apple.coreaudio-format org.matroska.mka)
+$(doc_type "Video" public.mpeg-4 com.apple.m4v-video com.apple.quicktime-movie org.matroska.mkv \
+    org.webmproject.webm)
   </array>
 </dict>
 </plist>
