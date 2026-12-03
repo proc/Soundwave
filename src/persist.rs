@@ -22,6 +22,7 @@ pub struct Saved {
     pub viz: VizMode,
     pub device: Option<String>,
     pub follow_playing: bool,
+    pub show_playlist: bool,
 }
 
 impl Default for Saved {
@@ -38,6 +39,7 @@ impl Default for Saved {
             viz: VizMode::Spectrum,
             device: None,
             follow_playing: true,
+            show_playlist: true,
         }
     }
 }

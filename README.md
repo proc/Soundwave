@@ -50,6 +50,7 @@ On Linux, install the ALSA development headers first (`libasound2-dev` on Debian
 | ⌘A, ⌘F | Select all, search |
 | ⌘O, ⌘⇧O | Add files, add folder |
 | ⌘E | Equalizer |
+| ⌘P | Show / hide playlist |
 
 (Use Ctrl instead of ⌘ on Windows and Linux.)
 

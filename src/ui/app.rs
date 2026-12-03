@@ -86,6 +86,7 @@ pub struct App {
     pub(super) sort: Option<(crate::playlist::SortKey, bool)>,
     pub(super) scroll_to_current: bool,
     pub(super) follow_playing: bool,
+    pub(super) show_playlist: bool,
     pub(super) focus_search: bool,
     autoplay_next_add: bool,
 
@@ -176,6 +177,7 @@ impl App {
             sort: None,
             scroll_to_current: true,
             follow_playing: saved.follow_playing,
+            show_playlist: saved.show_playlist,
             focus_search: false,
             autoplay_next_add: false,
             toasts: Vec::new(),
@@ -606,6 +608,7 @@ impl App {
             viz: self.viz_mode,
             device: self.device_pref.clone(),
             follow_playing: self.follow_playing,
+            show_playlist: self.show_playlist,
         }
     }
 
@@ -629,7 +632,11 @@ impl App {
             self.open_files_dialog();
         }
         if pressed_cmd(Key::F, false) {
+            self.show_playlist = true;
             self.focus_search = true;
+        }
+        if pressed_cmd(Key::P, false) {
+            self.show_playlist = !self.show_playlist;
         }
         if pressed_cmd(Key::E, false) {
             self.show_eq = !self.show_eq;
@@ -679,7 +686,12 @@ impl App {
             self.viz_mode = VizMode::ALL[(i + 1) % VizMode::ALL.len()];
         }
         if pressed(Key::L) {
+            self.show_playlist = true;
             self.scroll_to_current = true;
+        }
+        // The rest act on the playlist selection, so only while it's visible.
+        if !self.show_playlist {
+            return;
         }
         if pressed(Key::Enter)
             && let Some(id) = self.anchor.filter(|a| self.selected.contains(a)).or_else(|| self.selected.iter().next().copied()) {
@@ -783,9 +795,15 @@ impl App {
                     ui.radio_value(&mut self.viz_mode, m, m.label());
                 }
                 ui.separator();
+                let label = if self.show_playlist { "Hide Playlist" } else { "Show Playlist" };
+                if ui.add(egui::Button::new(label).shortcut_text(ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::P)))).clicked() {
+                    ui.close();
+                    self.show_playlist = !self.show_playlist;
+                }
                 ui.checkbox(&mut self.follow_playing, "Follow playing track");
                 if ui.add(egui::Button::new("Reveal Playing Track").shortcut_text("L")).clicked() {
                     ui.close();
+                    self.show_playlist = true;
                     self.scroll_to_current = true;
                 }
             });
@@ -927,6 +945,9 @@ impl App {
             if widgets::toggle_icon(ui, viz_label, self.viz_mode != VizMode::Off, "Visualizer mode (V)").clicked() {
                 let i = VizMode::ALL.iter().position(|m| *m == self.viz_mode).unwrap_or(0);
                 self.viz_mode = VizMode::ALL[(i + 1) % VizMode::ALL.len()];
+            }
+            if widgets::toggle_icon(ui, "☰", self.show_playlist, "Show/hide playlist (⌘P)").clicked() {
+                self.show_playlist = !self.show_playlist;
             }
         });
         ui.allocate_rect(egui::Rect::from_min_size(full.min, vec2(full.width(), h)), egui::Sense::hover());
@@ -1263,12 +1284,14 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(18, 6)))
             .show(ui, |ui| self.transport(ui));
 
-        egui::Panel::right("playlist")
-            .resizable(true)
-            .default_size(470.0)
-            .size_range(280.0..=900.0)
-            .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(12)))
-            .show(ui, |ui| self.playlist_panel(ui));
+        if self.show_playlist {
+            egui::Panel::right("playlist")
+                .resizable(true)
+                .default_size(470.0)
+                .size_range(280.0..=900.0)
+                .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(12)))
+                .show(ui, |ui| self.playlist_panel(ui));
+        }
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin::same(24)))
