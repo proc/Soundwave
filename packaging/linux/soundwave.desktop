@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Soundwave
+GenericName=Audio Player
+Comment=Play MP3, AAC, FLAC, WAV and other audio files
+Exec=soundwave %F
+Icon=soundwave
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;audio;player;mp3;flac;
+MimeType=audio/mpeg;audio/mp4;audio/x-m4a;audio/aac;audio/flac;audio/x-flac;audio/wav;audio/x-wav;audio/ogg;audio/vorbis;audio/x-vorbis+ogg;audio/aiff;audio/x-aiff;audio/x-caf;audio/x-matroska;audio/webm;video/mp4;
+StartupWMClass=soundwave
