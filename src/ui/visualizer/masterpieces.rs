@@ -115,6 +115,9 @@ pub(super) struct Masterpieces {
     cat_laser: f32,
     cat_ear_l: f32,
     cat_ear_r: f32,
+    cat_vocal: f32,
+    cat_vocal_avg: f32,
+    cat_vowel: f32,
     cat_bursts: Vec<CatBurst>,
 }
 
@@ -156,6 +159,9 @@ impl Masterpieces {
             cat_laser: 0.0,
             cat_ear_l: 0.0,
             cat_ear_r: 0.0,
+            cat_vocal: 0.0,
+            cat_vocal_avg: 0.0,
+            cat_vowel: 0.5,
             cat_bursts: Vec::with_capacity(MAX_CAT_BURSTS),
         }
     }
@@ -430,6 +436,21 @@ impl Visualizer {
         }
         self.masterpieces.cat_ear_l = (self.masterpieces.cat_ear_l - dt * 6.0).max(0.0);
         self.masterpieces.cat_ear_r = (self.masterpieces.cat_ear_r - dt * 6.0).max(0.0);
+
+        // Vocal lip-sync: isolate human vocal formants (~300 Hz–3 kHz, bands 27..52) and
+        // contrast against bass/cymbals so kicks don't trigger mouth movement.
+        let v_low = self.bands[27..39].iter().sum::<f32>() / 12.0; // ~300–900 Hz (F1 / warm vowels)
+        let v_high = self.bands[39..52].iter().sum::<f32>() / 13.0; // ~900–3000 Hz (F2–F3 / vocal presence)
+        let vocal_raw = v_low * 0.45 + v_high * 0.55;
+        // Track a slow adaptive floor so syllables & phrasing pop cleanly above instrumental bed.
+        self.masterpieces.cat_vocal_avg += (vocal_raw - self.masterpieces.cat_vocal_avg) * (dt * 1.4).min(1.0);
+        let vocal_prom = ((vocal_raw - self.masterpieces.cat_vocal_avg * 0.72) * 3.4).clamp(0.0, 1.0);
+        let vocal_target = if vocal_raw > 0.14 { vocal_prom.max((vocal_raw - 0.28).max(0.0) * 1.6).min(1.0) } else { 0.0 };
+        let v_rate = if vocal_target > self.masterpieces.cat_vocal { 26.0 } else { 14.0 };
+        self.masterpieces.cat_vocal += (vocal_target - self.masterpieces.cat_vocal) * (dt * v_rate).min(1.0);
+        // Vowel brightness (0 = round "ooo", 1 = wide "eee/ahh") from high vs low vocal formants.
+        let vowel_target = (v_high / (v_low + v_high + 1e-4)).clamp(0.0, 1.0);
+        self.masterpieces.cat_vowel += (vowel_target - self.masterpieces.cat_vowel) * (dt * 14.0).min(1.0);
         for cb in &mut self.masterpieces.cat_bursts {
             cb.pos += cb.vel * dt * (1.0 + self.beat * 1.4);
             cb.rot += cb.spin * dt;
@@ -1127,7 +1148,6 @@ impl Visualizer {
         let diag = (w * w + h * h).sqrt();
         let t = self.time;
         let bass = self.bands[..10].iter().sum::<f32>() / 10.0;
-        let mids = self.bands[16..42].iter().sum::<f32>() / 26.0;
         let beat = self.beat;
 
         // 1. Hypnotic spinning psychedelic rainbow vortex backdrop!
@@ -1293,17 +1313,25 @@ impl Visualizer {
             }
         }
 
-        // 4g. Cute pink nose + expressive singing mouth reacting to mids/vocals!
+        // 4g. Cute pink nose + vocal lip-sync mouth (driven by vocal formants, not kicks).
         let nose = [hpt(-0.075, 0.06), hpt(0.075, 0.06), hpt(0.0, 0.145)];
         fill_tri(p, nose, pink);
-        let mouth_open = (mids * 1.4 + beat * 0.6).clamp(0.0, 1.0);
-        if mouth_open > 0.32 {
-            // Hyped singing cat mouth (:D / :O) with pink tongue!
-            let mc = hpt(0.0, 0.25);
-            draw_ellipse(p, mc, s * (0.11 + mouth_open * 0.07), s * (0.07 + mouth_open * 0.09), tilt, Color32::from_rgb(42, 12, 30));
-            draw_ellipse(p, hpt(0.0, 0.29 + mouth_open * 0.03), s * 0.075, s * 0.045, tilt, pink);
+        let vocal = self.masterpieces.cat_vocal;
+        let vowel = self.masterpieces.cat_vowel;
+        if vocal > 0.08 {
+            // Smoothly morph mouth openness with vocal syllables and width/height with vowel brightness.
+            let open_rx = s * (0.06 + vocal * (0.07 + vowel * 0.09));
+            let open_ry = s * (0.025 + vocal * (0.14 - vowel * 0.04));
+            let mc = hpt(0.0, 0.21 + vocal * 0.05);
+            draw_ellipse(p, mc, open_rx, open_ry, tilt, Color32::from_rgb(42, 12, 30));
+            if vocal > 0.22 {
+                let tongue_rx = open_rx * 0.68;
+                let tongue_ry = (open_ry * 0.45).max(s * 0.018);
+                draw_ellipse(p, hpt(0.0, 0.23 + vocal * 0.08), tongue_rx, tongue_ry, tilt, pink);
+            }
+            stroke_ellipse(p, mc, open_rx, open_ry, tilt, Stroke::new(1.8, spot_black));
         } else {
-            // Classic cute :3 cat smile!
+            // Classic cute :3 cat smile when not singing!
             let m_pts_l = [hpt(0.0, 0.145), hpt(-0.04, 0.22), hpt(-0.11, 0.23), hpt(-0.16, 0.19)];
             let m_pts_r = [hpt(0.0, 0.145), hpt(0.04, 0.22), hpt(0.11, 0.23), hpt(0.16, 0.19)];
             p.add(Shape::line(m_pts_l.to_vec(), Stroke::new(2.2, spot_black)));
