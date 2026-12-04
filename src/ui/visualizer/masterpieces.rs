@@ -115,6 +115,7 @@ pub(super) struct Masterpieces {
     cat_laser: f32,
     cat_ear_l: f32,
     cat_ear_r: f32,
+    cat_pounce: f32,
     cat_vocal: f32,
     cat_vocal_avg: f32,
     cat_vowel: f32,
@@ -159,6 +160,7 @@ impl Masterpieces {
             cat_laser: 0.0,
             cat_ear_l: 0.0,
             cat_ear_r: 0.0,
+            cat_pounce: 0.0,
             cat_vocal: 0.0,
             cat_vocal_avg: 0.0,
             cat_vowel: 0.5,
@@ -436,6 +438,12 @@ impl Visualizer {
         }
         self.masterpieces.cat_ear_l = (self.masterpieces.cat_ear_l - dt * 6.0).max(0.0);
         self.masterpieces.cat_ear_r = (self.masterpieces.cat_ear_r - dt * 6.0).max(0.0);
+
+        // Pose energy: 0 = relaxed lazy-loaf (curled tucked paws, tall ears),
+        // 1 = coiled pounce crouch + flattened "airplane" ear-back threat on heavy bass/kicks.
+        let pounce_target = (bass * 0.95 + self.beat * 0.75 + self.level * 0.45 - 0.25).clamp(0.0, 1.0);
+        let p_rate = if pounce_target > self.masterpieces.cat_pounce { 9.0 } else { 2.8 };
+        self.masterpieces.cat_pounce += (pounce_target - self.masterpieces.cat_pounce) * (dt * p_rate).min(1.0);
 
         // Vocal lip-sync: isolate human vocal formants (~300 Hz–3 kHz, bands 27..52) and
         // contrast against bass/cymbals so kicks don't trigger mouth movement.
@@ -1218,165 +1226,262 @@ impl Visualizer {
             }
         }
 
-        // 4. THE WHITE CAT WITH BLACK SPOTS!
-        let s = m * 0.36 * (1.0 + beat * 0.055);
-        let bob_y = -self.masterpieces.cat_bob * m * 0.055 + (t * 4.2).sin() * m * 0.012;
-        let tilt = self.masterpieces.cat_tilt + (t * 2.1).sin() * (0.04 + bass * 0.06);
-        let cat_c = pos2(c.x, c.y + m * 0.04 + bob_y);
+        // 4. THE USER'S WHITE & CHARCOAL-TABBY SPOTTED CAT (with loaf → pounce & airplane ears!)
+        let pounce = self.masterpieces.cat_pounce; // 0 = cozy lazy-loaf, 1 = coiled pounce + ear-back
+        let s = m * 0.36 * (1.0 + beat * 0.045);
+        // Crouches lower into a coiled pounce when energy surges; gently breathes in loaf mode.
+        let bob_y = -self.masterpieces.cat_bob * m * 0.045 + pounce * s * 0.14 + (t * 2.6).sin() * m * 0.008;
+        let tilt = self.masterpieces.cat_tilt + (t * 1.9).sin() * (0.045 + bass * 0.055);
+        let cat_c = pos2(c.x, c.y + m * 0.05 + bob_y);
 
-        let white = Color32::from_rgb(248, 249, 255);
-        let cream_shade = Color32::from_rgb(218, 224, 242);
-        let spot_black = Color32::from_rgb(18, 19, 28);
-        let pink = Color32::from_rgb(255, 132, 188);
+        let white = Color32::from_rgb(246, 248, 254);
+        let fur_shade = Color32::from_rgb(212, 218, 234);
+        let charcoal = Color32::from_rgb(38, 40, 48);
+        let stripe_dark = Color32::from_rgb(16, 17, 24);
+        let ear_pink = Color32::from_rgb(216, 142, 162);
+        let nose_dark = Color32::from_rgb(34, 24, 30);
+        let tongue_pink = Color32::from_rgb(246, 128, 174);
         let aura_col = spectrum_rainbow((t * 0.28).rem_euclid(1.0));
 
         // Helper: transform point in head-local space (rotated by head tilt).
         let (ts, tc) = tilt.sin_cos();
-        let head_c = pos2(cat_c.x, cat_c.y - s * 0.18);
+        // In pounce crouch, head drops forward & slightly lower between the shoulders.
+        let head_c = pos2(cat_c.x, cat_c.y - s * (0.14 - pounce * 0.11));
         let hpt = |x: f32, y: f32| head_c + vec2(x * tc - y * ts, x * ts + y * tc) * s;
 
-        // 4a. Swishing white tail with black spots & black tip curving up behind the right side!
-        const TAIL_N: usize = 16;
+        // 4a. Gracefully tapered domestic-shorthair tail with charcoal-tabby rings & dark tip!
+        // In lazy-loaf, curls softly around the haunch; in pounce, lashes high in a sharp S-curve.
+        const TAIL_N: usize = 20;
         let mut tail_pts = Vec::with_capacity(TAIL_N);
+        let mut tail_w = Vec::with_capacity(TAIL_N);
         for i in 0..TAIL_N {
             let u = i as f32 / (TAIL_N - 1) as f32;
-            let sway = (t * 4.8 - u * 3.4).sin() * (0.14 + bass * 0.16) * u;
-            let tx = cat_c.x + s * (0.42 + u * 0.56 + sway);
-            let ty = cat_c.y + s * (0.58 - u * 0.92 + (u * PI).sin() * 0.12);
+            let lash = (t * (3.2 + pounce * 5.2) - u * 4.2).sin() * (0.08 + pounce * 0.24) * u.powf(0.8);
+            let loaf_curl_x = 0.54 + (u * PI * 0.85).sin() * 0.36 + u * 0.16;
+            let loaf_curl_y = 0.56 - u * 0.32 + (u * PI).sin() * 0.14;
+            let pounce_x = 0.50 + u * 0.68 + lash;
+            let pounce_y = 0.44 - u * 0.86 + (u * TAU * 0.65).sin() * 0.12;
+            let tx = cat_c.x + s * (loaf_curl_x * (1.0 - pounce) + pounce_x * pounce + lash * (1.0 - pounce));
+            let ty = cat_c.y + s * (loaf_curl_y * (1.0 - pounce) + pounce_y * pounce);
             tail_pts.push(pos2(tx, ty));
+            // Smoothly taper from fluffy base (0.11) down to sleek narrow tip (0.028).
+            tail_w.push(s * (0.115 * (1.0 - u * 0.74) * (1.0 + pounce * 0.15)));
         }
-        p.add(Shape::line(tail_pts.clone(), Stroke::new(s * 0.22, aura_col.gamma_multiply(0.32 + beat * 0.28))));
-        p.add(Shape::line(tail_pts.clone(), Stroke::new(s * 0.16, white)));
-        // Black spots along the tail + black tip!
-        for &idx in &[4usize, 9, 13, 14, 15] {
-            p.circle_filled(tail_pts[idx], s * (if idx >= 13 { 0.085 } else { 0.072 }), spot_black);
+        draw_tapered_tail(p, &tail_pts, &tail_w, white, charcoal, stripe_dark, aura_col.gamma_multiply(0.32 + beat * 0.26));
+
+        // 4b. Natural feline loaf / coiled-pounce body silhouette (no upright standing stance!).
+        let body_c = pos2(cat_c.x, cat_c.y + s * (0.44 + pounce * 0.05));
+        let body_rx = s * (0.72 + pounce * 0.14); // wide cozy loaf or coiled haunches
+        let body_ry = s * (0.42 - pounce * 0.07); // flattens lower in pounce crouch
+        // Neon aura behind body.
+        draw_ellipse(p, body_c, body_rx + s * 0.06, body_ry + s * 0.06, 0.0, aura_col.gamma_multiply(0.30 + beat * 0.28));
+        // Rear haunches & loaf curve.
+        draw_ellipse(p, pos2(body_c.x - s * 0.24, body_c.y + s * 0.04), body_rx * 0.68, body_ry * 0.92, -0.14, white);
+        draw_ellipse(p, pos2(body_c.x + s * 0.24, body_c.y + s * 0.04), body_rx * 0.68, body_ry * 0.92, 0.14, white);
+        draw_ellipse(p, body_c, body_rx, body_ry, 0.0, white);
+        // Soft fluffy chest ruff & subtle belly shading.
+        draw_ellipse(p, pos2(body_c.x, body_c.y + s * 0.10), body_rx * 0.72, body_ry * 0.52, 0.0, fur_shade.gamma_multiply(0.45));
+        draw_ellipse(p, pos2(cat_c.x, cat_c.y + s * 0.22), s * 0.34, s * 0.24, 0.0, white);
+        // Big charcoal-tabby saddle patch prominently on the left back/shoulder (matching photo!),
+        // with crisp white chest & right side and subtle mackerel tabby stripes.
+        let saddle_l = pos2(body_c.x - body_rx * 0.50, body_c.y - s * 0.06);
+        draw_ellipse(p, saddle_l, s * 0.30, s * 0.22, -0.32, charcoal);
+        draw_ellipse(p, saddle_l + vec2(-s * 0.08, s * 0.08), s * 0.20, s * 0.16, -0.18, charcoal);
+        for k in 0..4 {
+            let kf = (k as f32 - 1.5) * s * 0.055;
+            p.line_segment(
+                [saddle_l + vec2(-s * 0.20, kf - s * 0.04), saddle_l + vec2(s * 0.16, kf + s * 0.05)],
+                Stroke::new(s * 0.025, stripe_dark.gamma_multiply(0.8)),
+            );
         }
 
-        // 4b. Plump white body with neon aura & black cow-cat spots.
-        let body_c = pos2(cat_c.x, cat_c.y + s * 0.48);
-        draw_ellipse(p, body_c, s * 0.58, s * 0.50, 0.0, aura_col.gamma_multiply(0.32 + beat * 0.28));
-        draw_ellipse(p, body_c, s * 0.52, s * 0.45, 0.0, white);
-        // Subtle belly shading.
-        draw_ellipse(p, pos2(body_c.x, body_c.y + s * 0.12), s * 0.38, s * 0.28, 0.0, cream_shade.gamma_multiply(0.45));
-        // Big organic black spots on the body!
-        draw_ellipse(p, pos2(body_c.x - s * 0.28, body_c.y + s * 0.04), s * 0.20, s * 0.17, -0.4, spot_black);
-        draw_ellipse(p, pos2(body_c.x + s * 0.27, body_c.y + s * 0.14), s * 0.18, s * 0.14, 0.5, spot_black);
-        draw_ellipse(p, pos2(body_c.x + s * 0.16, body_c.y - s * 0.12), s * 0.12, s * 0.10, -0.2, spot_black);
-
-        // 4c. Glowing neon aura behind the head + ears.
-        draw_ellipse(p, head_c, s * 0.68, s * 0.58, tilt, aura_col.gamma_multiply(0.35 + beat * 0.35));
-
-        // 4d. Pointed animated cat ears (twitching on treble!).
-        let ear_l_tw = self.masterpieces.cat_ear_l * 0.16;
-        let ear_r_tw = self.masterpieces.cat_ear_r * 0.16;
-        let left_ear_outer = [hpt(-0.52, -0.24), hpt(-0.58 - ear_l_tw, -0.94 + ear_l_tw * 0.5), hpt(-0.08, -0.48)];
-        let left_ear_inner = [hpt(-0.46, -0.32), hpt(-0.50 - ear_l_tw * 0.8, -0.78 + ear_l_tw * 0.4), hpt(-0.18, -0.46)];
-        let right_ear_outer = [hpt(0.52, -0.24), hpt(0.58 + ear_r_tw, -0.94 + ear_r_tw * 0.5), hpt(0.08, -0.48)];
-        let right_ear_inner = [hpt(0.46, -0.32), hpt(0.50 + ear_r_tw * 0.8, -0.78 + ear_r_tw * 0.4), hpt(0.18, -0.46)];
-        // Left ear is covered in a big cow-cat black patch; right ear is crisp white!
-        fill_tri(p, left_ear_outer, spot_black);
-        fill_tri(p, left_ear_inner, pink);
-        fill_tri(p, right_ear_outer, white);
-        fill_tri(p, right_ear_inner, pink);
-        p.add(Shape::closed_line(left_ear_outer.to_vec(), Stroke::new(2.0, aura_col.gamma_multiply(0.75))));
-        p.add(Shape::closed_line(right_ear_outer.to_vec(), Stroke::new(2.0, aura_col.gamma_multiply(0.75))));
-
-        // 4e. White cat head with unmistakable black cow-cat spots!
-        draw_ellipse(p, head_c, s * 0.60, s * 0.50, tilt, white);
-        // Classic big black spot over the left forehead / ear base.
-        draw_ellipse(p, hpt(-0.28, -0.27), s * 0.25, s * 0.20, tilt - 0.35, spot_black);
-        draw_ellipse(p, hpt(-0.41, -0.14), s * 0.14, s * 0.13, tilt + 0.2, spot_black);
-        // Black spot on the right cheek / temple!
-        draw_ellipse(p, hpt(0.39, 0.04), s * 0.17, s * 0.15, tilt + 0.4, spot_black);
-        // Cute small black spot near the lower-left chin!
-        draw_ellipse(p, hpt(-0.34, 0.26), s * 0.11, s * 0.09, tilt - 0.2, spot_black);
-        // Neon rim around head.
-        stroke_ellipse(p, head_c, s * 0.60, s * 0.50, tilt, Stroke::new(2.2 + beat * 1.5, aura_col.gamma_multiply(0.85)));
-
-        // 4f. Bouncing white paws with black spots & pink toe beans tapping to the beat!
-        let paw_l_y = (t * 7.5).sin().max(0.0) * s * (0.10 + bass * 0.18);
-        let paw_r_y = (t * 7.5 + PI).sin().max(0.0) * s * (0.10 + bass * 0.18);
-        let paw_l = pos2(cat_c.x - s * 0.36, cat_c.y + s * 0.72 - paw_l_y);
-        let paw_r = pos2(cat_c.x + s * 0.36, cat_c.y + s * 0.72 - paw_r_y);
-        for (idx, paw) in [paw_l, paw_r].into_iter().enumerate() {
-            draw_ellipse(p, paw, s * 0.19, s * 0.15, 0.0, white);
-            if idx == 0 {
-                draw_ellipse(p, paw + vec2(-s * 0.07, -s * 0.04), s * 0.07, s * 0.06, 0.2, spot_black);
-            } else {
-                draw_ellipse(p, paw + vec2(s * 0.06, -s * 0.05), s * 0.06, s * 0.05, -0.3, spot_black);
-            }
-            stroke_ellipse(p, paw, s * 0.19, s * 0.15, 0.0, Stroke::new(1.6, aura_col.gamma_multiply(0.75)));
-            // Cute pink paw beans!
-            p.circle_filled(paw + vec2(0.0, s * 0.03), s * 0.045, pink);
-            for dx in [-0.07, 0.0, 0.07] {
-                p.circle_filled(paw + vec2(s * dx, -s * 0.04), s * 0.024, pink);
+        // 4c. Natural curled/tucked front paws (curled inward in loaf like the photo, bracing forward in pounce!).
+        let paw_spread = s * (0.23 + pounce * 0.24);
+        let paw_y = body_c.y + body_ry * (0.62 - pounce * 0.08);
+        let curl_rot = 0.36 * (1.0 - pounce) - 0.14 * pounce; // tucked inward when loafing, angled out when pouncing
+        for side in [-1.0f32, 1.0f32] {
+            let elbow = pos2(cat_c.x + side * (paw_spread + s * 0.12), body_c.y + s * 0.06);
+            let wrist = pos2(cat_c.x + side * paw_spread, paw_y);
+            // Soft curved foreleg connecting shoulder into the curled paw.
+            p.line_segment([elbow, wrist], Stroke::new(s * 0.19, white));
+            p.line_segment([elbow, wrist], Stroke::new(s * 0.03, fur_shade.gamma_multiply(0.6)));
+            // Curled furry paw with subtle toe-fur separation lines (no flat cartoon footsocks!).
+            let paw_c = wrist + vec2(-side * s * 0.08 * (1.0 - pounce), s * 0.02);
+            draw_ellipse(p, paw_c, s * 0.17, s * 0.10, side * curl_rot, white);
+            stroke_ellipse(p, paw_c, s * 0.17, s * 0.10, side * curl_rot, Stroke::new(1.5, fur_shade));
+            // Subtle toe crease lines on the curled paw.
+            for toe_off in [-0.045f32, 0.015] {
+                let tp = paw_c + vec2(side * s * toe_off, s * 0.01);
+                p.line_segment([tp, tp + vec2(-side * s * 0.04, s * 0.065)], Stroke::new(1.3, fur_shade));
             }
         }
 
-        // 4g. Cute pink nose + vocal lip-sync mouth (driven by vocal formants, not kicks).
-        let nose = [hpt(-0.075, 0.06), hpt(0.075, 0.06), hpt(0.0, 0.145)];
-        fill_tri(p, nose, pink);
+        // 4d. Glowing neon aura behind head.
+        draw_ellipse(p, head_c, s * 0.66, s * 0.56, tilt, aura_col.gamma_multiply(0.35 + beat * 0.35));
+
+        // 4e. Straight domestic-shorthair ears with sassy asymmetric radar-ear + full airplane flatten!
+        let ear_l_tw = self.masterpieces.cat_ear_l * 0.14;
+        let ear_r_tw = self.masterpieces.cat_ear_r * 0.14;
+        // Left ear naturally carries a sassy partial radar-tilt like in the photo; both flatten full airplane on drops!
+        let sassy_l = (0.28 + 0.14 * (t * 1.3).sin()).clamp(0.0, 0.45);
+        for (side, tw, extra_flat) in [(-1.0f32, ear_l_tw, sassy_l), (1.0f32, ear_r_tw, 0.0f32)] {
+            let airplane = (pounce * 0.85 + beat * 0.22 + extra_flat * (1.0 - pounce * 0.5)).clamp(0.0, 1.05);
+            let base_out = hpt(side * 0.50, -0.18 + airplane * 0.12);
+            let base_in = hpt(side * 0.12, -0.45 + airplane * 0.06);
+            // Straight domestic-shorthair ear tip (no lynx tufts) that flattens back/outward on airplane!
+            let tip_x = side * (0.56 + airplane * 0.44 + tw);
+            let tip_y = -0.92 + airplane * 0.48 + tw * 0.35;
+            let tip = hpt(tip_x, tip_y);
+            let tip_l = hpt(tip_x - side * 0.055, tip_y + 0.03);
+            let tip_r = hpt(tip_x + side * 0.035, tip_y + 0.055);
+            let ear_poly = [base_out, tip_r, tip, tip_l, base_in];
+            fill_convex_poly(p, &ear_poly, charcoal);
+            p.line_segment([base_out, tip], Stroke::new(s * 0.035, stripe_dark.gamma_multiply(0.75)));
+            let in_out = hpt(side * 0.44, -0.23 + airplane * 0.10);
+            let in_in = hpt(side * 0.20, -0.42 + airplane * 0.05);
+            let in_tip = hpt(tip_x - side * 0.07, tip_y + 0.14 - airplane * 0.04);
+            fill_tri(p, [in_out, in_tip, in_in], ear_pink);
+            // Fine wispy white ear-furnishing hairs along the inner/lower ear rim (just like the photo!).
+            for fi in 0..4 {
+                let fu = (fi as f32 + 0.6) / 4.5;
+                let root = in_out + (in_tip - in_out) * fu;
+                let dir = (in_in - in_out) * 0.42 + vec2(0.0, s * 0.03);
+                p.line_segment([root, root + dir], Stroke::new(1.2, white.gamma_multiply(0.85)));
+            }
+            p.add(Shape::closed_line(ear_poly.to_vec(), Stroke::new(1.8, aura_col.gamma_multiply(0.72))));
+        }
+
+        // 4f. White domestic-shorthair head with photo-matched ASYMMETRIC charcoal-tabby bangs cap!
+        draw_ellipse(p, head_c, s * 0.58, s * 0.49, tilt, white);
+        draw_ellipse(p, hpt(0.0, 0.09), s * 0.54, s * 0.36, tilt, white);
+
+        // Full dark crown across the top, swooping LOW down over the viewer's left brow/temple,
+        // while leaving an open white forehead curve above the right eye (exact match to photo #2!).
+        draw_ellipse(p, hpt(0.0, -0.40), s * 0.36, s * 0.12, tilt, charcoal);
+        draw_ellipse(p, hpt(-0.30, -0.29), s * 0.29, s * 0.20, tilt - 0.32, charcoal);
+        draw_ellipse(p, hpt(-0.44, -0.14), s * 0.15, s * 0.16, tilt - 0.18, charcoal); // low left brow swoop!
+        draw_ellipse(p, hpt(0.32, -0.34), s * 0.23, s * 0.13, tilt + 0.34, charcoal); // higher right ear-base cap
+        // Clean white forehead curve opening above the right eye (asymmetric side-part bangs!).
+        draw_ellipse(p, hpt(0.14, -0.20), s * 0.21, s * 0.15, tilt + 0.18, white);
+        // Crisp mackerel tabby stripes etched through the left bangs & crown!
+        for si in 0..4 {
+            let sf = si as f32 * 0.062;
+            p.line_segment(
+                [hpt(-0.10 - sf * 1.1, -0.40 + sf * 0.35), hpt(-0.22 - sf * 1.2, -0.20 + sf * 0.65)],
+                Stroke::new(s * 0.023, stripe_dark.gamma_multiply(0.88)),
+            );
+        }
+        for si in 0..2 {
+            let sf = si as f32 * 0.07;
+            p.line_segment(
+                [hpt(0.18 + sf, -0.40 + sf * 0.3), hpt(0.40 + sf * 0.4, -0.28 + sf * 0.4)],
+                Stroke::new(s * 0.021, stripe_dark.gamma_multiply(0.82)),
+            );
+        }
+        // Neon aura outline around head.
+        stroke_ellipse(p, head_c, s * 0.58, s * 0.49, tilt, Stroke::new(2.0 + beat * 1.4, aura_col.gamma_multiply(0.8)));
+
+        // 4g. Prominent white whisker pads (whorls) + dark nose smudge + dark chin goatee (from photo!).
+        let pad_l = hpt(-0.13, 0.15);
+        let pad_r = hpt(0.13, 0.15);
+        draw_ellipse(p, pad_l, s * 0.16, s * 0.115, tilt - 0.12, white);
+        draw_ellipse(p, pad_r, s * 0.16, s * 0.115, tilt + 0.12, white);
+        stroke_ellipse(p, pad_l, s * 0.16, s * 0.115, tilt - 0.12, Stroke::new(1.1, fur_shade));
+        stroke_ellipse(p, pad_r, s * 0.16, s * 0.115, tilt + 0.12, Stroke::new(1.1, fur_shade));
+        // Visible whisker-follicle dots on the whorls!
+        for side in [-1.0f32, 1.0f32] {
+            for &(dx, dy) in &[(0.11f32, 0.13f32), (0.17, 0.15), (0.12, 0.185), (0.185, 0.195)] {
+                p.circle_filled(hpt(side * dx, dy), s * 0.011, charcoal.gamma_multiply(0.6));
+            }
+        }
+
+        // Photo-matched dark nose tip & upper-lip smudge!
+        let nose = [hpt(-0.072, 0.065), hpt(0.072, 0.065), hpt(0.0, 0.14)];
+        fill_tri(p, nose, nose_dark);
+        // Subtle dark smudge hugging the upper lip/nostrils like the photo.
+        draw_ellipse(p, hpt(0.0, 0.11), s * 0.065, s * 0.032, tilt, nose_dark.gamma_multiply(0.75));
+        // Cute little dark chin spot ("goatee") right under the mouth from the photo!
+        draw_ellipse(p, hpt(0.0, 0.34), s * 0.095, s * 0.055, tilt, charcoal);
+
+        // Vocal lip-sync mouth (driven strictly by vocal formants, NOT kicks!).
         let vocal = self.masterpieces.cat_vocal;
         let vowel = self.masterpieces.cat_vowel;
         if vocal > 0.08 {
-            // Smoothly morph mouth openness with vocal syllables and width/height with vowel brightness.
-            let open_rx = s * (0.06 + vocal * (0.07 + vowel * 0.09));
-            let open_ry = s * (0.025 + vocal * (0.14 - vowel * 0.04));
-            let mc = hpt(0.0, 0.21 + vocal * 0.05);
+            let open_rx = s * (0.055 + vocal * (0.065 + vowel * 0.085));
+            let open_ry = s * (0.022 + vocal * (0.125 - vowel * 0.035));
+            let mc = hpt(0.0, 0.215 + vocal * 0.045);
             draw_ellipse(p, mc, open_rx, open_ry, tilt, Color32::from_rgb(42, 12, 30));
             if vocal > 0.22 {
-                let tongue_rx = open_rx * 0.68;
-                let tongue_ry = (open_ry * 0.45).max(s * 0.018);
-                draw_ellipse(p, hpt(0.0, 0.23 + vocal * 0.08), tongue_rx, tongue_ry, tilt, pink);
+                let tongue_rx = open_rx * 0.66;
+                let tongue_ry = (open_ry * 0.44).max(s * 0.016);
+                draw_ellipse(p, hpt(0.0, 0.235 + vocal * 0.07), tongue_rx, tongue_ry, tilt, tongue_pink);
             }
-            stroke_ellipse(p, mc, open_rx, open_ry, tilt, Stroke::new(1.8, spot_black));
+            stroke_ellipse(p, mc, open_rx, open_ry, tilt, Stroke::new(1.6, stripe_dark));
         } else {
-            // Classic cute :3 cat smile when not singing!
-            let m_pts_l = [hpt(0.0, 0.145), hpt(-0.04, 0.22), hpt(-0.11, 0.23), hpt(-0.16, 0.19)];
-            let m_pts_r = [hpt(0.0, 0.145), hpt(0.04, 0.22), hpt(0.11, 0.23), hpt(0.16, 0.19)];
-            p.add(Shape::line(m_pts_l.to_vec(), Stroke::new(2.2, spot_black)));
-            p.add(Shape::line(m_pts_r.to_vec(), Stroke::new(2.2, spot_black)));
+            let m_pts_l = [hpt(0.0, 0.14), hpt(-0.038, 0.215), hpt(-0.105, 0.225), hpt(-0.15, 0.19)];
+            let m_pts_r = [hpt(0.0, 0.14), hpt(0.038, 0.215), hpt(0.105, 0.225), hpt(0.15, 0.19)];
+            p.add(Shape::line(m_pts_l.to_vec(), Stroke::new(2.0, stripe_dark)));
+            p.add(Shape::line(m_pts_r.to_vec(), Stroke::new(2.0, stripe_dark)));
         }
 
-        // 4h. Live waveform-vibrating whiskers!
-        let wave: Vec<f32> = self.recent(48).collect();
+        // 4h. Long sweeping cheek whiskers (4 per side, vibrating with live waveform) + long arched eyebrow whiskers!
+        let wave: Vec<f32> = self.recent(64).collect();
         for side in [-1.0f32, 1.0f32] {
-            for wi in 0..3 {
-                let wf = wi as f32 - 1.0;
-                let base_y = 0.08 + wf * 0.09;
+            // 4 fine sweeping cheek whiskers rooted in the whisker whorls.
+            for wi in 0..4 {
+                let wf = wi as f32 - 1.5;
+                let root_x = side * (0.14 + (wi % 2) as f32 * 0.05);
+                let root_y = 0.145 + wf * 0.025;
                 let mut wpts = Vec::with_capacity(8);
                 for k in 0..8 {
                     let u = k as f32 / 7.0;
-                    let sample = wave[(wi * 12 + k) % wave.len()].clamp(-1.0, 1.0);
-                    let wx = side * (0.36 + u * 0.46);
-                    let wy = base_y + u * wf * 0.10 + sample * 0.08 * u;
+                    let sample = wave[(wi * 14 + k) % wave.len()].clamp(-1.0, 1.0);
+                    let wx = root_x + side * u * (0.58 + (wi % 2) as f32 * 0.10);
+                    // Graceful downward cat-whisker droop + live waveform ripple.
+                    let wy = root_y + u * wf * 0.11 + u * u * 0.09 + sample * 0.065 * u;
                     wpts.push(hpt(wx, wy));
                 }
-                p.add(Shape::line(wpts.clone(), Stroke::new(3.5, aura_col.gamma_multiply(0.28))));
-                p.add(Shape::line(wpts, Stroke::new(1.5, Color32::WHITE.gamma_multiply(0.92))));
+                p.add(Shape::line(wpts.clone(), Stroke::new(3.0, aura_col.gamma_multiply(0.22))));
+                p.add(Shape::line(wpts, Stroke::new(1.25, Color32::WHITE.gamma_multiply(0.92))));
+            }
+            // 2 long expressive eyebrow whiskers (superciliary vibrissae) arching up above each eye!
+            for ei in 0..2 {
+                let ef = ei as f32;
+                let mut bpts = Vec::with_capacity(6);
+                for k in 0..6 {
+                    let u = k as f32 / 5.0;
+                    let sample = wave[(ei * 19 + k) % wave.len()].clamp(-1.0, 1.0);
+                    let bx = side * (0.17 + ef * 0.05 + u * (0.28 + ef * 0.08));
+                    let by = -0.17 - ef * 0.02 - u * (0.26 - u * 0.08) + sample * 0.03 * u;
+                    bpts.push(hpt(bx, by));
+                }
+                p.add(Shape::line(bpts, Stroke::new(1.1, Color32::WHITE.gamma_multiply(0.85))));
             }
         }
 
-        // 4i. Glowing electric cat eyes + INSANE TWIN LASER EYE BEAMS!
-        let eye_l = hpt(-0.22, -0.05);
-        let eye_r = hpt(0.22, -0.05);
+        // 4i. Expressive almond feline eyes (slanted slightly, dilating in pounce mode) + INSANE LASER BEAMS!
+        let eye_l = hpt(-0.21, -0.045);
+        let eye_r = hpt(0.21, -0.045);
         let laser_power = (self.masterpieces.cat_laser * 0.85 + bass * 0.55 + beat * 0.45).clamp(0.0, 1.3);
         let eye_glow = if laser_power > 0.45 {
             spectrum_rainbow((t * 0.7).rem_euclid(1.0))
         } else {
-            theme::ACCENT
+            Color32::from_rgb(174, 162, 92) // warm olive-hazel eyes matching the photos
         };
 
-        for eye in [eye_l, eye_r] {
-            // Eye socket halo.
-            p.circle_filled(eye, s * (0.14 + beat * 0.04), eye_glow.gamma_multiply(0.35 + beat * 0.3));
-            // Glowing iris.
-            draw_ellipse(p, eye, s * 0.115, s * 0.105, tilt, theme::lerp(eye_glow, Color32::WHITE, 0.35));
-            // Sharp feline vertical slit pupil (dilates wider on kicks!).
-            let pupil_w = s * (0.028 + beat * 0.045);
-            draw_ellipse(p, eye, pupil_w, s * 0.085, tilt, Color32::from_rgb(10, 10, 16));
-            // Specular anime eye sparkle!
-            p.circle_filled(eye + vec2(-s * 0.035, -s * 0.035), s * 0.028, Color32::WHITE);
+        for (ei, eye) in [eye_l, eye_r].into_iter().enumerate() {
+            let slant = if ei == 0 { 0.18 } else { -0.18 };
+            // Eye socket glow & dark feline eyeliner rim.
+            p.circle_filled(eye, s * (0.145 + beat * 0.04), eye_glow.gamma_multiply(0.32 + beat * 0.3));
+            draw_ellipse(p, eye, s * 0.125, s * 0.102, tilt + slant, stripe_dark);
+            draw_ellipse(p, eye, s * 0.112, s * 0.090, tilt + slant, theme::lerp(eye_glow, Color32::WHITE, 0.25));
+            // Pupils dilate huge in pounce mode (just like a real cat locking onto prey!).
+            let pupil_w = s * (0.032 + pounce * 0.052 + beat * 0.025);
+            let pupil_h = s * (0.080 + pounce * 0.008);
+            draw_ellipse(p, eye, pupil_w, pupil_h, tilt, Color32::from_rgb(8, 8, 14));
+            // Crisp glossy dual catchlights.
+            p.circle_filled(eye + vec2(-s * 0.036, -s * 0.032), s * 0.027, Color32::WHITE);
+            p.circle_filled(eye + vec2(s * 0.032, s * 0.024), s * 0.012, Color32::WHITE.gamma_multiply(0.75));
         }
 
         // BLAST TWIN VOLUMETRIC RAINBOW LASER BEAMS FROM BOTH EYES!
@@ -1456,4 +1561,69 @@ fn fill_tri(p: &Painter, pts: [Pos2; 3], color: Color32) {
     }
     mesh.add_triangle(0, 1, 2);
     p.add(Shape::mesh(mesh));
+}
+
+fn fill_convex_poly(p: &Painter, pts: &[Pos2], color: Color32) {
+    if pts.len() < 3 {
+        return;
+    }
+    let mut mesh = Mesh::default();
+    for &pt in pts {
+        mesh.colored_vertex(pt, color);
+    }
+    for i in 1..(pts.len() as u32 - 1) {
+        mesh.add_triangle(0, i, i + 1);
+    }
+    p.add(Shape::mesh(mesh));
+}
+
+/// Draws a smoothly tapered feline tail ribbon with charcoal-tabby rings and a dark tip.
+fn draw_tapered_tail(
+    p: &Painter,
+    pts: &[Pos2],
+    widths: &[f32],
+    white: Color32,
+    charcoal: Color32,
+    stripe: Color32,
+    aura: Color32,
+) {
+    if pts.len() < 2 {
+        return;
+    }
+    let build_ribbon = |pad: f32, col_fn: &dyn Fn(usize) -> Color32| {
+        let mut mesh = Mesh::default();
+        for i in 0..pts.len() {
+            let dir = if i == 0 {
+                pts[1] - pts[0]
+            } else if i + 1 == pts.len() {
+                pts[i] - pts[i - 1]
+            } else {
+                pts[i + 1] - pts[i - 1]
+            };
+            let len = dir.length().max(1e-4);
+            let perp = vec2(-dir.y / len, dir.x / len) * (widths[i] + pad);
+            let col = col_fn(i);
+            let idx = mesh.vertices.len() as u32;
+            mesh.colored_vertex(pts[i] - perp, col);
+            mesh.colored_vertex(pts[i] + perp, col);
+            if i > 0 {
+                mesh.add_triangle(idx - 2, idx - 1, idx + 1);
+                mesh.add_triangle(idx - 2, idx + 1, idx);
+            }
+        }
+        mesh
+    };
+    p.add(Shape::mesh(build_ribbon(widths[0] * 0.32, &|_| aura)));
+    p.add(Shape::mesh(build_ribbon(0.0, &|i| {
+        if i + 3 >= pts.len() {
+            stripe
+        } else if i % 4 == 2 {
+            charcoal
+        } else {
+            white
+        }
+    })));
+    if let (Some(&tip), Some(&tw)) = (pts.last(), widths.last()) {
+        p.circle_filled(tip, tw, stripe);
+    }
 }
