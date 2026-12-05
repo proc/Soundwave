@@ -14,7 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use super::theme;
 
+mod brain;
 mod masterpieces;
+mod matrix;
 mod scenes;
 mod spectacle;
 
@@ -86,11 +88,13 @@ pub enum VizMode {
     LaserShow,
     Supernova,
     CosmicCat,
+    Brain,
+    Matrix,
 }
 
 impl VizMode {
     /// Menu and cycling order.
-    pub const ALL: [VizMode; 28] = [
+    pub const ALL: [VizMode; 30] = [
         VizMode::Spectrum,
         VizMode::Mirror,
         VizMode::Halo,
@@ -117,6 +121,8 @@ impl VizMode {
         VizMode::LaserShow,
         VizMode::Supernova,
         VizMode::CosmicCat,
+        VizMode::Brain,
+        VizMode::Matrix,
         VizMode::Both,
         VizMode::Off,
     ];
@@ -149,6 +155,8 @@ impl VizMode {
             Self::LaserShow => "Laser Show",
             Self::Supernova => "Supernova",
             Self::CosmicCat => "Cosmic Cat",
+            Self::Brain => "Brain",
+            Self::Matrix => "The Matrix",
             Self::Both => "Spectrum + Scope",
             Self::Off => "Off",
         }
@@ -182,6 +190,8 @@ impl VizMode {
                 | Self::LaserShow
                 | Self::Supernova
                 | Self::CosmicCat
+                | Self::Brain
+                | Self::Matrix
         )
     }
 
@@ -208,13 +218,15 @@ impl VizMode {
             | Self::Synthwave
             | Self::Plasma
             | Self::Lightning
-            | Self::LaserShow => VizCategory::Energy,
+            | Self::LaserShow
+            | Self::Matrix => VizCategory::Energy,
             Self::Kaleidoscope
             | Self::Tesseract
             | Self::FlowField
             | Self::Jellyfish
             | Self::Julia
-            | Self::Ferrofluid => VizCategory::Organic,
+            | Self::Ferrofluid
+            | Self::Brain => VizCategory::Organic,
         }
     }
 
@@ -272,6 +284,8 @@ pub struct Visualizer {
     scenes: scenes::Scenes,
     spectacle: spectacle::Spectacle,
     masterpieces: masterpieces::Masterpieces,
+    brain: brain::Brain,
+    matrix: matrix::Matrix,
 }
 
 impl Visualizer {
@@ -313,10 +327,13 @@ impl Visualizer {
             scenes: scenes::Scenes::new(),
             spectacle: spectacle::Spectacle::new(),
             masterpieces: masterpieces::Masterpieces::new(),
+            brain: brain::Brain::new(),
+            matrix: matrix::Matrix::new(),
         };
         v.seed_scenes();
         v.seed_spectacle();
         v.seed_masterpieces();
+        v.seed_matrix();
         v
     }
 
@@ -430,6 +447,8 @@ impl Visualizer {
         self.step_scenes(dt, kicked);
         self.step_spectacle(dt, kicked);
         self.step_masterpieces(dt, kicked);
+        self.brain.step(dt, kicked, &self.bands, &self.rows, self.rows_head, self.level, self.beat);
+        self.step_matrix(dt, kicked);
     }
 
     fn step_particles(&mut self, dt: f32, kicked: bool) {
@@ -487,6 +506,8 @@ impl Visualizer {
             && self.scenes.is_idle()
             && self.spectacle.is_idle()
             && self.masterpieces.is_idle()
+            && self.brain.is_idle()
+            && self.matrix.is_idle()
     }
 
     /// Center and inner radius of the [`VizMode::Halo`] ring drawn in `rect`.
@@ -525,6 +546,8 @@ impl Visualizer {
             VizMode::LaserShow => self.draw_laser_show(&p, rect),
             VizMode::Supernova => self.draw_supernova(&p, rect),
             VizMode::CosmicCat => self.draw_cosmic_cat(&p, rect),
+            VizMode::Brain => self.brain.draw(&p, rect, &self.bands, self.beat, self.level),
+            VizMode::Matrix => self.draw_matrix(&p, rect),
             VizMode::Both => {
                 let split = rect.top() + rect.height() * 0.62;
                 self.draw_spectrum(&p, Rect::from_min_max(rect.min, pos2(rect.right(), split)));
